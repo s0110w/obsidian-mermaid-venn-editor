@@ -15,7 +15,7 @@ type Selection =
 type Drag =
   | { kind: 'draw'; start: Point; end: Point }
   | { kind: 'move'; id: string; grab: Point; start: Point; click: Selection; moved: boolean }
-  | { kind: 'resize'; id: string; moved: boolean }
+  | { kind: 'resize'; id: string; grab: number; moved: boolean }
   | { kind: 'text'; index: number; at: Point; start: Point; moved: boolean };
 
 const TOOLS: Record<Tool, { icon: string; name: string; shortcut: string; hint: string }> = {
@@ -44,7 +44,8 @@ export class VennModal extends Modal {
   private undoStack: Drawing[] = [];
   private redoStack: Drawing[] = [];
   private savedSource: string;
-  private discardArmed = false;
+  private warnedSource: string | undefined;
+  private composing = false;
 
   private svg!: SVGSVGElement;
   private toolbar!: HTMLElement;
@@ -75,8 +76,8 @@ export class VennModal extends Modal {
     this.hint = canvas.createDiv({ cls: 'venn-hint', attr: { role: 'status' } });
     this.svg.addEventListener('pointerdown', (e) => this.onDown(e));
     this.svg.addEventListener('pointermove', (e) => this.onMove(e));
-    this.svg.addEventListener('pointerup', () => this.onUp());
-    this.svg.addEventListener('pointercancel', () => this.cancelDrag());
+    this.svg.addEventListener('pointerup', (e) => this.svg.hasPointerCapture(e.pointerId) && this.onUp());
+    this.svg.addEventListener('pointercancel', (e) => this.svg.hasPointerCapture(e.pointerId) && this.cancelDrag());
     this.svg.addEventListener('dblclick', () => this.focusField());
 
     const side = root.createDiv('venn-side');
@@ -97,6 +98,8 @@ export class VennModal extends Modal {
     this.scope.register(['Mod', 'Shift'], 'z', () => this.redo());
     this.scope.register(['Mod'], 'Enter', () => void this.submit());
     this.modalEl.addEventListener('keydown', (e) => this.onKey(e));
+    this.modalEl.addEventListener('compositionstart', () => (this.composing = true));
+    this.modalEl.addEventListener('compositionend', () => (this.composing = false));
 
     this.refresh();
   }
@@ -107,8 +110,10 @@ export class VennModal extends Modal {
   }
 
   override close(): void {
-    if (toMermaid(this.drawing) !== this.savedSource && !this.discardArmed) {
-      this.discardArmed = true;
+    if (this.composing) return;
+    const source = toMermaid(this.drawing);
+    if (source !== this.savedSource && source !== this.warnedSource) {
+      this.warnedSource = source;
       new Notice('You have unsaved changes. Close again to discard them.');
       return;
     }
@@ -120,6 +125,7 @@ export class VennModal extends Modal {
   }
 
   private async submit(): Promise<void> {
+    if (this.composing) return;
     if (strayTexts(this.drawing).length > 0) {
       new Notice('Some text is outside every region. Drag the red text into a region, or delete it.');
       return;
@@ -141,7 +147,6 @@ export class VennModal extends Modal {
   private checkpoint(): void {
     this.undoStack.push(structuredClone(this.drawing));
     this.redoStack = [];
-    this.discardArmed = false;
   }
 
   private undo = () => this.travel(this.undoStack, this.redoStack);
@@ -192,7 +197,8 @@ export class VennModal extends Modal {
     if (this.tool === 'circle') {
       if (this.hasRoom()) this.drag = { kind: 'draw', start: p, end: p };
     } else if (target.closest('.venn-handle') && this.selected.kind === 'circle') {
-      this.drag = { kind: 'resize', id: this.selected.id, moved: false };
+      const c = this.circle(this.selected.id);
+      this.drag = { kind: 'resize', id: c.id, grab: c.r - Math.hypot(p.x - c.x, p.y - c.y), moved: false };
     } else if (target.closest('[data-text]')) {
       const index = Number(target.closest('[data-text]')!.getAttribute('data-text'));
       this.drag = { kind: 'text', index, at: p, start: p, moved: false };
@@ -214,7 +220,7 @@ export class VennModal extends Modal {
 
   private onMove(e: PointerEvent): void {
     const drag = this.drag;
-    if (!drag) return;
+    if (!drag || !this.svg.hasPointerCapture(e.pointerId)) return;
     const p = this.point(e);
     const clamped = { x: Math.min(CANVAS.width, Math.max(0, p.x)), y: Math.min(CANVAS.height, Math.max(0, p.y)) };
     if (drag.kind === 'draw') {
@@ -231,7 +237,7 @@ export class VennModal extends Modal {
       } else {
         const c = this.circle(drag.id);
         if (drag.kind === 'move') this.place(c, p.x - drag.grab.x, p.y - drag.grab.y);
-        else c.r = Math.max(MIN_RADIUS, Math.hypot(clamped.x - c.x, clamped.y - c.y));
+        else c.r = Math.max(MIN_RADIUS, Math.hypot(clamped.x - c.x, clamped.y - c.y) + drag.grab);
       }
     }
     this.refresh();
@@ -442,16 +448,22 @@ export class VennModal extends Modal {
     const undrawn = Map.groupBy(indexed.filter(({ text }) => !drawn.has(key(text.sets))), ({ text }) => key(text.sets));
     for (const own of undrawn.values()) {
       const around = drawing.circles.filter((c) => own[0]!.text.sets.includes(c.id));
-      const at = {
-        x: around.reduce((sum, c) => sum + c.x, 0) / around.length,
-        y: around.reduce((sum, c) => sum + c.y, 0) / around.length,
-      };
+      const at =
+        around.length === 0
+          ? { x: CANVAS.width / 2, y: LINE }
+          : {
+              x: around.reduce((sum, c) => sum + c.x, 0) / around.length,
+              y: around.reduce((sum, c) => sum + c.y, 0) / around.length,
+            };
       drawLines(at, own.map(({ text, index }) => ({ content: text.label, index, stray: stray.includes(text) })));
     }
 
     if (selection.kind === 'circle') {
       const c = this.circle(selection.id);
-      svg.createSvg('circle', { cls: 'venn-handle', attr: { cx: c.x + c.r * Math.SQRT1_2, cy: c.y + c.r * Math.SQRT1_2, r: 9 } });
+      const r = 9;
+      const cx = Math.min(CANVAS.width - r, c.x + c.r * Math.SQRT1_2);
+      const cy = Math.min(CANVAS.height - r, c.y + c.r * Math.SQRT1_2);
+      svg.createSvg('circle', { cls: 'venn-handle', attr: { cx, cy, r } });
     }
     if (drag?.kind === 'draw') {
       const { start, end } = drag;
@@ -489,7 +501,7 @@ export class VennModal extends Modal {
 
     if (selection.kind === 'circle') {
       const c = this.circle(selection.id);
-      this.field('Name', c.label ?? c.id, (value) => (c.label = value === c.id ? undefined : value), true);
+      this.field('Name', c.label ?? c.id, (value) => (c.label = value.trim() === '' || value === c.id ? undefined : value), true);
     } else if (selection.kind === 'text') {
       const text = drawing.texts[selection.index]!;
       this.field('Text', text.label, (value) => (text.label = value), true);

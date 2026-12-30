@@ -7,15 +7,19 @@ export interface Block {
 
 const OPEN = /^((?:\s|>|[-*+]\s|\d+[.)]\s)*)(`{3,}|~{3,})\s*([^\s`]*)/;
 
-/** Finds the Mermaid Venn code block that contains `line`. Fence lines count as inside. */
-export function findVennBlock(lines: string[], line: number): Block | undefined {
+interface Fence extends Block {
+  lang: string;
+  closed: boolean;
+}
+
+function fenceAt(lines: string[], line: number): Fence | undefined {
   for (let from = 0; from <= line && from < lines.length; from++) {
     const open = OPEN.exec(lines[from]!);
     if (!open) continue;
     const fence = open[2]!;
     const prefix = open[1]!.replace(/[^\s>]/g, ' ');
     const strip = (text: string) =>
-      text.startsWith(prefix) ? text.slice(prefix.length) : text.replace(/^[\s>]*/, '');
+      (text.startsWith(prefix) ? text.slice(prefix.length) : text.replace(/^[\s>]*/, '')).replace(/\r$/, '');
     const isClose = (text: string) => {
       const body = strip(text).trim();
       return body.length >= fence.length && body === fence[0]!.repeat(body.length);
@@ -23,13 +27,26 @@ export function findVennBlock(lines: string[], line: number): Block | undefined 
     let to = from + 1;
     while (to < lines.length && !isClose(lines[to]!)) to++;
     if (line <= to) {
-      if (to === lines.length || open[3]!.toLowerCase() !== 'mermaid') return undefined;
       const source = lines.slice(from + 1, to).map(strip).join('\n');
-      return splitSource(source) ? { from, to, prefix, source } : undefined;
+      return { from, to, prefix, source, lang: open[3]!.toLowerCase(), closed: to < lines.length };
     }
     from = to;
   }
   return undefined;
+}
+
+/** Finds the Mermaid Venn code block that contains `line`. Fence lines count as inside. */
+export function findVennBlock(lines: string[], line: number): Block | undefined {
+  const fence = fenceAt(lines, line);
+  if (!fence?.closed || fence.lang !== 'mermaid' || !splitSource(fence.source)) return undefined;
+  const { from, to, prefix, source } = fence;
+  return { from, to, prefix, source };
+}
+
+/** Whether text inserted at `line` would land inside a code block. */
+export function isInCodeBlock(lines: string[], line: number): boolean {
+  const fence = fenceAt(lines, line);
+  return fence !== undefined && line < fence.to;
 }
 
 /** Splits front matter, directives and comments from the diagram body. Undefined if this is not a Venn diagram. */

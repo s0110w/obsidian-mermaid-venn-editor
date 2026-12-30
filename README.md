@@ -48,14 +48,14 @@ The arrow keys move the selected circle, and `Delete` removes the selection. `Ct
 - The first text in an overlap becomes the `union` label. Other texts become `text` nodes.
 - Colors become `style` statements.
 
-Declarations of circles that you do not move or resize keep their original sizes.
+A set keeps its original size until you resize its circle. An overlap keeps its original size until you move or resize one of its circles.
 
 ## Limits
 
 - Mermaid stores sizes, not positions. Obsidian can rotate or mirror your arrangement. The **Result in the note** preview shows the final layout.
 - With four or more sets, Obsidian approximates the overlaps.
 - The editor supports up to 8 sets.
-- Comments between statements move to the top of the block when you save.
+- Comments and directives inside the block move to its top when you save.
 - The plugin needs Obsidian 1.15 or later, which draws Mermaid with [Pele](https://github.com/obsidianmd/pele). It reads the circles from Pele's SVG output, so a change to that output can break editing of existing blocks.
 - The plugin has been tested on Obsidian 1.16.2 for macOS. It has not been tested on mobile.
 

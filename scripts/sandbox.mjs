@@ -33,6 +33,8 @@ after
 `;
 
 if (!fs.existsSync(APP)) throw new Error(`Obsidian is not at ${APP}. Set OBSIDIAN_PATH.`);
+const running = await fetch(`http://127.0.0.1:${PORT}/json`).then(() => true, () => false);
+if (running) throw new Error(`Port ${PORT} is in use. Quit the sandbox Obsidian from an earlier run first.`);
 if (TEST) fs.rmSync(base, { recursive: true, force: true });
 const pluginDir = path.join(vault, '.obsidian', 'plugins', ID);
 fs.mkdirSync(pluginDir, { recursive: true });
@@ -102,7 +104,7 @@ try {
   await until('window.app?.workspace?.layoutReady');
   await run(`await app.plugins.setEnable(true); await app.plugins.enablePluginAndSave(${JSON.stringify(ID)})`);
   await until(`document.querySelector('.modal-container')`, 1500);
-  await run(`app.setting.close(); document.querySelectorAll('.modal-close-button').forEach((b) => b.click())`);
+  await run(`app.setting.close(); document.querySelectorAll('.modal-close-button, .modal-header-button').forEach((b) => b.click())`);
   if (!(await until(`app.plugins.plugins[${JSON.stringify(ID)}] && !document.querySelector('.modal-container')`))) {
     throw new Error('The plugin did not load.');
   }
