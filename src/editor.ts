@@ -237,7 +237,11 @@ export class VennModal extends Modal {
       } else {
         const c = this.circle(drag.id);
         if (drag.kind === 'move') this.place(c, p.x - drag.grab.x, p.y - drag.grab.y);
-        else resizeCircle(this.drawing, c.id, Math.max(MIN_RADIUS, Math.hypot(clamped.x - c.x, clamped.y - c.y) + drag.grab));
+        else {
+          // Start from the radii before the drag, so that a circle that grew with this one can shrink back.
+          this.drawing = structuredClone(this.undoStack.at(-1)!);
+          resizeCircle(this.drawing, c.id, Math.max(MIN_RADIUS, Math.hypot(clamped.x - c.x, clamped.y - c.y) + drag.grab));
+        }
       }
     }
     this.refresh();

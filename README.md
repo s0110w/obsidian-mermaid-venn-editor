@@ -48,11 +48,13 @@ The arrow keys move the selected circle, and `Delete` removes the selection. `Ct
 - The first text in an overlap becomes the `union` label. Other texts become `text` nodes.
 - Colors become `style` statements.
 
-A set keeps its original size until you resize its circle. An overlap keeps its original size until you move or resize one of its circles.
+A set keeps its original size until you resize its circle. An overlap keeps its original size until one of its circles moves or changes size on the canvas.
 
 ## Limits
 
 - Mermaid stores sizes, not positions. Obsidian can rotate or mirror your arrangement. The **Result in the note** preview shows the final layout.
+- Obsidian never draws a circle below 30% of the largest radius, so the canvas has the same limit. Small circles grow with the largest one.
+- A block can declare a set below that limit. The set keeps its size, but its overlaps are written at the size that Obsidian draws. They can be larger than the set.
 - With four or more sets, Obsidian approximates the overlaps.
 - The editor supports up to 8 sets.
 - Comments and directives inside the block move to its top when you save.

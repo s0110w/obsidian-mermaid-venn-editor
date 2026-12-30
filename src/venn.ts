@@ -10,6 +10,8 @@ export interface Circle extends Point {
   id: string;
   label?: string;
   r: number;
+  /** While `r` equals this, the set keeps the size that the source declared. */
+  declaredRadius?: number;
 }
 
 /** Text belongs to a region, not to a position, because Mermaid does not store positions. */
@@ -48,6 +50,8 @@ export const MAX_CIRCLES = 8;
 export const CANVAS = { width: 800, height: 560 };
 const DEFAULT_RADIUS = 110;
 const MIN_OVERLAP = 0.005;
+/** Pele never draws a circle below this share of the largest radius. */
+const MIN_RATIO = 0.3;
 
 export const key = (sets: string[]) => JSON.stringify([...sets].sort());
 
@@ -77,6 +81,22 @@ const unmoved = (d: Drawing, c: Circle) => {
   const o = d.origin.circles[c.id];
   return o !== undefined && o.x === c.x && o.y === c.y && o.r === c.r;
 };
+
+const declaredSize = (d: Drawing, c: Circle) => (c.r === c.declaredRadius ? d.origin.sizes[key([c.id])] : undefined);
+
+/** Gives every circle the radius that Pele will draw. A set that keeps its declared size follows the largest circle. */
+function fitRadii(d: Drawing): void {
+  const declared = d.circles.map((c) => declaredSize(d, c));
+  const own = d.circles.map((c, i) => {
+    const size = declared[i];
+    return size === undefined || d.unit <= 0 ? c.r : Math.sqrt(Math.max(0, size) / (Math.PI * d.unit));
+  });
+  const least = MIN_RATIO * Math.max(...own);
+  d.circles.forEach((c, i) => {
+    c.r = Math.max(own[i]!, least);
+    if (declared[i] !== undefined) c.declaredRadius = c.r;
+  });
+}
 
 /** Every set, then every visible overlap, ordered by the number of sets. */
 export function regions(d: Drawing): Region[] {
@@ -140,6 +160,7 @@ const idText = (id: string) => (/^[A-Za-z_][\w-]*$/.test(id) && !KEYWORD.test(id
 const idsText = (ids: string[]) => ids.map(idText).join(',');
 const labelText = (label: string) => `["${label.replace(/"/g, '#quot;').replace(/\s*\n\s*/g, '<br>')}"]`;
 const titleText = (title: string) => title.replace(/[#;\n]/g, (c) => (c === '\n' ? ' ' : `#${c.charCodeAt(0)};`));
+const round = (size: number) => Number(size.toPrecision(3));
 const VALUE_TOKEN = /^(#[0-9a-f]{3,8}|[+-]?(\d+(\.\d+)?|\.\d+)|[a-z_][\w-]*)$/i;
 const valueText = (value: string) =>
   /^rgba?\([\d.,\s]+\)$/i.test(value) || value.split(' ').every((token) => VALUE_TOKEN.test(token) && !KEYWORD.test(token))
@@ -177,6 +198,10 @@ export function toMermaid(d: Drawing): string {
     visible.set(k, { sets, circles: d.circles.filter((c) => sets.includes(c.id)), area: 0 });
   }
 
+  const sizes = new Map(d.circles.map((c) => [c.id, declaredSize(d, c) ?? round(Math.PI * c.r ** 2 * d.unit)]));
+  // Pele enlarges a small set but not its `union`. A `union` below this size, rounded up, cannot hold a whole set.
+  const least = round(MIN_RATIO ** 2 * Math.max(...sizes.values()) * 1.005);
+
   const emitted = new Set<string>();
   for (const [k, region] of [...visible].sort(([, a], [, b]) => a.sets.length - b.sets.length)) {
     const single = region.sets.length === 1 ? region.circles[0] : undefined;
@@ -187,8 +212,11 @@ export function toMermaid(d: Drawing): string {
 
     const title = single ? undefined : texts.find((t) => t.id === undefined);
     const label = single ? single.label : title?.label;
-    const sameSize = single ? d.origin.circles[single.id]?.r === single.r : fixed;
-    const size = (sameSize ? d.origin.sizes[k] : undefined) ?? Number((region.area * d.unit).toPrecision(3));
+    const smallest = region.circles.reduce((a, b) => (b.r < a.r ? b : a));
+    const whole = region.area > Math.PI * smallest.r ** 2 * 0.999;
+    const size =
+      (single ? declaredSize(d, single) : fixed ? d.origin.sizes[k] : undefined) ??
+      (whole ? Math.max(sizes.get(smallest.id)!, least) : round(region.area * d.unit));
     const isDefault = size === 10 / region.sets.length ** 2;
     lines.push(
       `  ${single ? 'set' : 'union'} ${idsText(region.sets)}` +
@@ -302,6 +330,8 @@ function fromMermaid(head: string, body: string, parsed: VennModel, drawn: Circl
       r: c.r * scale,
     }));
     d.unit = (d.origin.sizes[key([largest.id])] ?? 10) / (Math.PI * (largest.r * scale) ** 2);
+    for (const c of d.circles) c.declaredRadius = c.r;
+    fitRadii(d);
     d.origin.circles = Object.fromEntries(d.circles.map((c) => [c.id, { ...c }]));
   }
 
@@ -342,11 +372,13 @@ export function addCircle(d: Drawing, at: Point, r = DEFAULT_RADIUS): Circle {
   const id = freeId(usedIds(d), (n) => (n < 26 ? String.fromCharCode(65 + n) : `Set${n + 1}`));
   const circle = { id, x: at.x, y: at.y, r };
   d.circles.push(circle);
+  fitRadii(d);
   return circle;
 }
 
 export function resizeCircle(d: Drawing, id: string, r: number): void {
   d.circles.find((c) => c.id === id)!.r = r;
+  fitRadii(d);
 }
 
 /** Removes a circle. Its texts stay in the sets that remain. */
