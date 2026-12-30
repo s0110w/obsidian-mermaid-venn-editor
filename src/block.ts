@@ -63,6 +63,15 @@ export function findDrawnBlock(lines: string[], from: number, to: number, index:
   return mermaid.length === count ? toVennBlock(mermaid[index]) : undefined;
 }
 
+/** The line of `data` where `part` starts. Undefined if `part` is not there, or occurs again with any indentation. */
+export function findPart(data: string, part: string): number | undefined {
+  const start = data.indexOf(part);
+  // Obsidian removes the indentation from an embedded list item or footnote, which can make it look like another block.
+  const [flatData, flatPart] = [data, part].map((text) => text.replace(/^[ \t]+/gm, '')) as [string, string];
+  if (start < 0 || flatData.indexOf(flatPart) !== flatData.lastIndexOf(flatPart)) return undefined;
+  return data.slice(0, start).split('\n').length - 1;
+}
+
 /** Whether text inserted at `line` would land inside a code block. */
 export function isInCodeBlock(lines: string[], line: number): boolean {
   const fence = fenceAt(lines, line);

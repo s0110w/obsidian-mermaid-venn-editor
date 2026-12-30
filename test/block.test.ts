@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findDrawnBlock, findVennBlock } from '../src/block.ts';
+import { findDrawnBlock, findPart, findVennBlock } from '../src/block.ts';
 
 const quote = (...lines: string[]) => lines.map((line) => `> ${line}`);
 const venn = (id: string) => ['```mermaid', 'venn-beta', `  set ${id}`, '```'];
@@ -39,4 +39,12 @@ test('no block is paired when an unclosed fence makes the counts agree by chance
 
 test('inline code at the start of a line does not open a block', () => {
   assert.equal(findVennBlock(['```mermaid``` is a language', ...venn('A')], 2)?.from, 1);
+});
+
+test('an embedded part of a note is found only if it occurs once', () => {
+  assert.equal(findPart('# A\n\nx\n# B\n\nx\n', '# B\n\nx\n'), 3);
+  assert.equal(findPart('x\n', 'x\n'), 0);
+  assert.equal(findPart('x\n\nx\n', 'x'), undefined);
+  assert.equal(findPart('- x', 'y'), undefined);
+  assert.equal(findPart('x\n  y\n\n[^1]: x\n      y\n', 'x\n  y'), undefined);
 });

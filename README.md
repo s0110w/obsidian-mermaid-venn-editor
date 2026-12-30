@@ -60,7 +60,9 @@ A set keeps its original size until you resize its circle. An overlap keeps its 
 - Comments and directives inside the block move to its top when you save.
 - In Live Preview, a double-click does not open a diagram in a callout, because the first click makes Obsidian show the source. Use the button.
 - In Live Preview, Obsidian shows a diagram in a quote as source. Put the cursor in the code block and run the command.
-- If a callout, quote, or list contains a Mermaid block that Obsidian does not draw, for example in a comment, the button is missing or does not open the diagram. The plugin cannot tell which block belongs to which diagram. Put the cursor in the code block and run the command.
+- The plugin opens a diagram only if it can tell which code block the diagram comes from. Otherwise the button is missing, or it shows a message. Open the note that contains the code block, put the cursor in the block, and run the command. This happens in two cases:
+  - The same callout, quote, or list contains a Mermaid block that Obsidian does not draw, for example in a comment, or a code block that shows other code fences.
+  - Another note embeds a part of the note, such as `![[Note#^id]]`, and that part is indented or occurs twice in the note.
 - The plugin needs Obsidian 1.15 or later, which draws Mermaid with [Pele](https://github.com/obsidianmd/pele). It reads the circles from Pele's SVG output, so a change to that output can break editing of existing blocks.
 - The plugin has been tested on Obsidian 1.16.2 for macOS. It has not been tested on mobile.
 

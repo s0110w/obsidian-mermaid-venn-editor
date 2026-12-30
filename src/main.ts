@@ -1,9 +1,11 @@
 import { type Editor, loadMermaid, type MarkdownPostProcessorContext, Notice, Plugin, setIcon, setTooltip, type TFile } from 'obsidian';
-import { type Block, findDrawnBlock, findVennBlock, isInCodeBlock, splitSource } from './block.ts';
+import { type Block, findDrawnBlock, findPart, findVennBlock, isInCodeBlock, splitSource } from './block.ts';
 import { VennModal } from './editor.ts';
 import { fromTemplate, openMermaid, type Pele } from './venn.ts';
 
 const bodyLines = (block: Block, source: string) => source.split('\n').map((line) => (block.prefix + line).trimEnd());
+
+const NOT_FOUND = 'The code of this diagram was not found. Put the cursor in its code block and run "Insert or edit Venn diagram".';
 
 export default class MermaidVennEditor extends Plugin {
   override onload(): void {
@@ -45,7 +47,8 @@ export default class MermaidVennEditor extends Plugin {
     diagrams.forEach((diagram, index) => {
       const find = () => {
         const info = ctx.getSectionInfo(el);
-        return info ? findDrawnBlock(info.text.split('\n'), info.lineStart, info.lineEnd, index, diagrams.length) : undefined;
+        const block = info && findDrawnBlock(info.text.split('\n'), info.lineStart, info.lineEnd, index, diagrams.length);
+        return block ? { block, text: info.text } : undefined;
       };
       if (inLiveCallout ? !splitSource(diagram.textContent) : !find()) return;
       const box = createDiv('venn-block');
@@ -58,8 +61,8 @@ export default class MermaidVennEditor extends Plugin {
       button.addEventListener('click', (e) => {
         e.stopPropagation(); // A click that reaches a Live Preview callout turns it into source.
         if (inLiveCallout) return this.openInCallout(el, index, diagrams.length);
-        const block = find();
-        if (block) void this.openInFile(file, block);
+        const found = find();
+        if (found) void this.openInFile(file, found.block, found.text);
       });
     });
   }
@@ -95,7 +98,7 @@ export default class MermaidVennEditor extends Plugin {
     while (/^\s*>/.test(lines[end + 1] ?? '')) end++;
     const block = findDrawnBlock(lines, at.line, end, index, count);
     if (block) void this.openInEditor(at.editor, block.from);
-    else new Notice('The code of this diagram was not found. Put the cursor in its code block and run "Insert or edit Venn diagram".');
+    else new Notice(NOT_FOUND);
   }
 
   private openAtCursor(editor: Editor): void {
@@ -128,12 +131,19 @@ export default class MermaidVennEditor extends Plugin {
     });
   }
 
-  private openInFile(file: TFile, block: Block): Promise<void> {
+  /** Opens a block of `text`, which is the whole file, or a part of it if a note embeds a heading or a block. */
+  private async openInFile(file: TFile, block: Block, text: string): Promise<void> {
+    const offset = findPart(await this.app.vault.read(file), text);
+    if (offset === undefined) {
+      new Notice(NOT_FOUND);
+      return;
+    }
+    const from = offset + block.from;
     return this.open(block.source, async (source) => {
       await this.app.vault.process(file, (data) => {
         const lines = data.split('\n');
-        const now = findVennBlock(lines, block.from);
-        if (now?.from !== block.from || now.source !== block.source) {
+        const now = findVennBlock(lines, from);
+        if (now?.from !== from || now.source !== block.source) {
           throw new Error('The note changed while the editor was open.');
         }
         const end = lines[now.from]!.endsWith('\r') ? '\r' : '';
