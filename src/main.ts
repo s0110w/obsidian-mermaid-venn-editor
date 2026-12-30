@@ -1,6 +1,6 @@
 import { type Editor, loadMermaid, MarkdownView, Notice, Plugin, setIcon, setTooltip, type TFile } from 'obsidian';
 import { type Block, findVennBlock, isInCodeBlock } from './block.ts';
-import { VennModal } from './editor.ts';
+import { VennModal } from './modal.ts';
 import { fromTemplate, openMermaid, type Pele } from './venn.ts';
 
 const bodyLines = (block: Block, source: string) => source.split('\n').map((line) => (block.prefix + line).trimEnd());
