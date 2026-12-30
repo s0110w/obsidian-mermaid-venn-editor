@@ -12,6 +12,7 @@ const APP = process.env.OBSIDIAN_PATH ?? '/Applications/Obsidian.app/Contents/Ma
 const base = path.join(ROOT, '.sandbox', TEST ? 'test' : 'play');
 const vault = path.join(base, 'vault');
 const profile = path.join(base, 'profile');
+const TIME_LIMIT = 120_000;
 const ID = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8')).id;
 
 const EXISTING = `# Existing
@@ -52,7 +53,17 @@ seed(path.join(profile, 'obsidian.json'), JSON.stringify({ vaults: { sandbox0000
 
 const child = spawn(APP, [`--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`], { stdio: 'ignore' });
 const exited = new Promise((resolve) => child.once('exit', resolve));
-process.once('SIGINT', () => child.kill());
+const parent = process.ppid;
+let stop;
+const stopped = new Promise((resolve, reject) => {
+  // Ctrl+C is the usual way to end a manual sandbox, so only a test run counts it as a failure.
+  stop = (reason) => (TEST ? reject(new Error(reason)) : resolve(0));
+});
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => stop(`Stopped by ${signal}.`));
+// npm does not pass SIGHUP on. It ends, and this script gets a new parent.
+if (process.env.npm_lifecycle_event) setInterval(() => process.ppid === parent || stop('npm ended.'), 500);
+if (TEST) setTimeout(stop, TIME_LIMIT, `The checks did not finish in ${TIME_LIMIT / 1000} seconds.`);
+exited.then(() => stop('Obsidian quit.'));
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -72,8 +83,7 @@ async function connect() {
   throw new Error('Obsidian did not start.');
 }
 
-let failures = 0;
-try {
+async function main() {
   const socket = await connect();
   const pending = new Map();
   let next = 0;
@@ -82,6 +92,7 @@ try {
     pending.get(message.id)?.(message);
     pending.delete(message.id);
   };
+  socket.onclose = () => stop('The connection to Obsidian closed.');
   const send = (method, params = {}) =>
     new Promise((resolve) => {
       pending.set(++next, resolve);
@@ -111,18 +122,21 @@ try {
 
   if (TEST) {
     const { check } = await import('./e2e.mjs');
-    failures = await check({ send, run, until, EXISTING });
-  } else {
-    await run(`await app.workspace.openLinkText('Existing', '', false)`);
-    console.log(`The sandbox vault is ${vault}\nRun "npm run dev" in another terminal, then press Cmd+R in the sandbox to load a new build.`);
-    await exited;
+    return check({ send, run, until, EXISTING });
   }
-  socket.close();
+  await run(`await app.workspace.openLinkText('Existing', '', false)`);
+  console.log(`The sandbox vault is ${vault}\nRun "npm run dev" in another terminal, then press Cmd+R in the sandbox to load a new build.`);
+  return stopped;
+}
+
+let failures = 1;
+try {
+  failures = await Promise.race([main(), stopped]);
 } catch (error) {
   console.error(error);
-  failures++;
 } finally {
   child.kill();
+  setTimeout(() => child.kill('SIGKILL'), 5000);
   await exited;
 }
-process.exitCode = failures ? 1 : 0;
+process.exit(failures ? 1 : 0);
