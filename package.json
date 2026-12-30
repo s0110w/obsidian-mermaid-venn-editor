@@ -8,9 +8,7 @@
     "dev": "esbuild src/main.ts --bundle --external:obsidian --format=cjs --target=es2022 --outfile=main.js --sourcemap=inline --watch",
     "build": "tsc && esbuild src/main.ts --bundle --external:obsidian --format=cjs --target=es2022 --outfile=main.js --minify",
     "test": "node --test test/*.test.ts",
-    "presandbox": "npm run build",
     "sandbox": "node scripts/sandbox.mjs",
-    "pretest:obsidian": "npm run build",
     "test:obsidian": "node scripts/sandbox.mjs --test"
   },
   "devDependencies": {

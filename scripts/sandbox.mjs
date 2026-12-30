@@ -1,7 +1,7 @@
-// Runs the plugin in the installed Obsidian, with its own profile and vault under .sandbox/.
+// Builds the plugin and runs it in the installed Obsidian, with its own profile and vault under .sandbox/.
 //   node scripts/sandbox.mjs          keeps the vault and leaves Obsidian open
 //   node scripts/sandbox.mjs --test   starts from a clean vault, runs the checks out of sight, and quits
-import { spawn } from 'node:child_process';
+import { execSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -13,6 +13,7 @@ const base = path.join(ROOT, '.sandbox', TEST ? 'test' : 'play');
 const vault = path.join(base, 'vault');
 const profile = path.join(base, 'profile');
 const TIME_LIMIT = 120_000;
+const parent = process.ppid;
 const ID = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8')).id;
 
 const EXISTING = `# Existing
@@ -61,8 +62,12 @@ function asar(contents) {
 }
 
 if (!fs.existsSync(APP)) throw new Error(`Obsidian is not at ${APP}. Set OBSIDIAN_PATH.`);
-const running = await fetch(`http://127.0.0.1:${PORT}/json`).then(() => true, () => false);
-if (running) throw new Error(`Port ${PORT} is in use. Quit the sandbox Obsidian from an earlier run first.`);
+const free = await fetch(`http://127.0.0.1:${PORT}/json`, { signal: AbortSignal.timeout(5000) }).then(
+  () => false,
+  (error) => error.cause?.code === 'ECONNREFUSED',
+);
+if (!free) throw new Error(`Port ${PORT} is in use. Quit the sandbox Obsidian from an earlier run first.`);
+execSync('npm run build', { cwd: ROOT, stdio: 'inherit', timeout: TIME_LIMIT });
 if (TEST) fs.rmSync(base, { recursive: true, force: true });
 const pluginDir = path.join(vault, '.obsidian', 'plugins', ID);
 fs.mkdirSync(pluginDir, { recursive: true });
@@ -84,7 +89,6 @@ if (TEST) {
 
 const child = spawn(APP, [`--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`], { stdio: 'ignore' });
 const exited = new Promise((resolve) => child.once('exit', resolve));
-const parent = process.ppid;
 let stop;
 const stopped = new Promise((resolve, reject) => {
   // Ctrl+C is the usual way to end a manual sandbox, so only a test run counts it as a failure.
