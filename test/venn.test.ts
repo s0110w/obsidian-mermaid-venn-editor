@@ -255,6 +255,13 @@ test('text in a nested circle goes with it when it leaves its parent', () => {
   assert.deepEqual(d.texts.map((t) => [t.sets, t.label]), [[['B'], 'Shared'], [['B'], 'Own'], [['B'], 'More']]);
 });
 
+test('text is not stray while the region that shows it is visible', () => {
+  const d = nest(['A', 300, 280, 200], ['B', 350.5, 280, 150], ['C', 519.5, 280, 20]);
+  d.texts.push({ sets: ['A', 'B', 'C'], label: 'edge' });
+  assert.match(toMermaid(d), /union B,C\["edge"\]/);
+  assert.equal(strayTexts(d).length, 0);
+});
+
 test('text in a removed nested circle stays in the circle around it', () => {
   const d = nest(['A', 400, 280, 200], ['B', 420, 280, 130], ['C', 450, 280, 65]);
   d.texts.push({ sets: ['C'], label: 'inner' }, { sets: ['A', 'B', 'C'], label: 'shared' });

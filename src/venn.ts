@@ -146,7 +146,7 @@ export function spot(d: Drawing, region: Region): Point {
 /** Texts whose circles no longer overlap. Mermaid has no region to draw them in. */
 export function strayTexts(d: Drawing, visible = regions(d)): Text[] {
   const keys = new Set([...visible.map((r) => key(r.sets)), ...declaredKeys(d)]);
-  return d.texts.filter((t) => !keys.has(key(t.sets)));
+  return d.texts.filter((t) => !keys.has(key(t.sets)) && !keys.has(key(innermost(d, t.sets))));
 }
 
 function declaredKeys(d: Drawing): string[] {

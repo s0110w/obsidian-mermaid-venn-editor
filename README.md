@@ -51,7 +51,7 @@ The arrow keys move the selected circle, and `Delete` removes the selection. `Ct
 
 A set keeps its original size until you resize its circle. An overlap keeps its original size until you move or resize one of its circles.
 
-An existing label on a `union` of nested sets also stays as it is until you move or resize one of the circles, or put text in one of them. The label then moves below the name of the inner set.
+An existing label on a `union` of nested sets also stays as it is until you move or resize one of the circles, or put text in one of them. The label then moves below the name of the inner set, and a text color that you wrote for the `union` no longer applies to it.
 
 ## Limits
 
