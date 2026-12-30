@@ -73,7 +73,15 @@ npm run build
 1. Copy `main.js`, `manifest.json`, and `styles.css` to `.obsidian/plugins/mermaid-venn-editor/` in your vault.
 2. Turn on **Mermaid Venn Editor** in **Settings → Community plugins**.
 
-Run `npm test` to run the tests. They use the same Pele engine as Obsidian.
+## Test your changes
+
+| Command | What it does |
+| --- | --- |
+| `npm test` | Tests the conversion with the Pele engine that Obsidian uses. Obsidian does not start. |
+| `npm run sandbox` | Opens the plugin in your installed Obsidian, with a separate profile and a sample vault. Your own vaults are not touched. |
+| `npm run test:obsidian` | Starts a clean sandbox, drives the editor with mouse and keyboard events, and quits. |
+
+The sandbox files are in `.sandbox/`. Delete that folder to start again. On Windows and Linux, set `OBSIDIAN_PATH` to the Obsidian executable. The sandbox has been tested on macOS only.
 
 ## License
 
