@@ -7,7 +7,7 @@ import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const TEST = process.argv.includes('--test');
-const PORT = TEST ? 9334 : 9333;
+const PORT = Number(process.env.SANDBOX_PORT ?? (TEST ? 9334 : 9333));
 const APP = process.env.OBSIDIAN_PATH ?? '/Applications/Obsidian.app/Contents/MacOS/Obsidian';
 const base = path.join(ROOT, '.sandbox', TEST ? 'test' : 'play');
 const vault = path.join(base, 'vault');
