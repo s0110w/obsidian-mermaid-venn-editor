@@ -79,7 +79,7 @@ export default class MermaidVennEditor extends Plugin {
         editor.replaceRange(text, { line: block.from + 1, ch: 0 }, { line: block.to, ch: 0 });
       });
     }
-    if (isInCodeBlock(editor.getValue().split('\n'), line)) {
+    if (isInCodeBlock(editor.getValue().split('\n'), editor.getCursor('to'))) {
       new Notice('Move the cursor out of the code block to insert a Venn diagram.');
       return;
     }

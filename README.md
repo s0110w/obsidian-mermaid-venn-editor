@@ -84,6 +84,8 @@ npm run build
 | `npm run sandbox` | Opens the plugin in your installed Obsidian, with a separate profile and a sample vault. Your own vaults are not touched. |
 | `npm run test:obsidian` | Starts a clean sandbox, drives the editor with mouse and keyboard events, and quits. |
 
+While a sandbox runs, Obsidian listens on a local debugging port without a password, so other programs on your computer can control the sandbox. A sandbox can also disconnect the `obsidian` command-line tool from your own Obsidian. Restart your own Obsidian to connect it again.
+
 The sandbox files are in `.sandbox/`. Delete that folder to start again. To run two sandboxes at once, use a separate clone or worktree for each and set `SANDBOX_PORT` to a free port. On Windows and Linux, set `OBSIDIAN_PATH` to the Obsidian executable. The sandbox has been tested on macOS only.
 
 ## License

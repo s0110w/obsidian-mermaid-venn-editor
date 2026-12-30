@@ -95,6 +95,9 @@ export async function check({ send, run, until, EXISTING }) {
   await press('Escape');
   await press('Escape');
   ok('Escape during text composition keeps the editor open', await run(`return !!${MODAL}`));
+  const composed = await code();
+  await press('z', MOD);
+  ok('undo waits for the end of text composition', (await code()) === composed);
   await send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
   await run(`document.querySelector('.venn-canvas svg').focus()`);
   await press('Escape');
