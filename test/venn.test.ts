@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as pele from 'pele';
 import { findVennBlock, isInCodeBlock } from '../src/block.ts';
 import {
-  addCircle, commonArea, deleteCircle, fromTemplate, openMermaid, regions, removeCircle, resizeCircle, setsAt, settle, strayTexts, toMermaid,
+  addCircle, commit, commonArea, deleteCircle, fromTemplate, openMermaid, regions, removeCircle, resizeCircle, setsAt, settle, strayTexts, toMermaid,
 } from '../src/venn.ts';
 
 const open = (source: string) => openMermaid(source, pele);
@@ -295,6 +295,43 @@ test('a point maps to the sets that contain it', () => {
   assert.deepEqual(setsAt(d, { x: 260, y: 280 }), ['A']);
   assert.deepEqual(setsAt(d, { x: 5, y: 5 }), []);
   assert.equal(regions(d).length, 3);
+});
+
+test('an overlap drawn earlier survives when the largest circle is resized', () => {
+  for (const r of [60, 160]) {
+    const d = open('venn-beta\n  set US:1000\n  set SF:5\n  set LA:4');
+    Object.assign(circle(d, 'LA'), { x: circle(d, 'SF').x + 45, y: circle(d, 'SF').y });
+    d.texts.push({ sets: ['SF', 'LA'], label: 'both' });
+    const drawn = toMermaid(d);
+    const union = /union SF,LA\["both"\]:([\d.]+)/;
+    commit(d, pele);
+    assert.equal(toMermaid(d), drawn);
+    resizeCircle(d, 'US', r);
+    settle(d, pele);
+    assert.match(toMermaid(d), /set SF:5\n  set LA:4\n/);
+    assert.match(toMermaid(d), union);
+    assert.equal(strayTexts(d).length, 0);
+  }
+});
+
+test('resizing in a hand-drawn diagram does not lay it out again', () => {
+  const d = fromTemplate('subset');
+  resizeCircle(d, 'B', 20);
+  const { x, y } = circle(d, 'A');
+  for (const r of [200, 160]) {
+    commit(d, pele);
+    resizeCircle(d, 'A', r);
+    settle(d, pele);
+    assert.deepEqual([circle(d, 'A').x, circle(d, 'A').y, circle(d, 'A').r], [x, y, r]);
+  }
+});
+
+test('sizes are written without exponents', () => {
+  const source = 'venn-beta\n  set A:0.0000002\n  set B:0.0000001\n  union A,B:0';
+  const d = open(source);
+  assert.equal(toMermaid(d), source);
+  circle(d, 'A').x += 4;
+  assert.deepEqual(open(toMermaid(d)).circles.length, 2);
 });
 
 test('syntax errors are thrown', () => {

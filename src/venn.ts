@@ -175,6 +175,8 @@ const idsText = (ids: string[]) => ids.map(idText).join(',');
 const labelText = (label: string) => `["${label.replace(/"/g, '#quot;').replace(/\s*\n\s*/g, '<br>')}"]`;
 const titleText = (title: string) => title.replace(/[#;\n]/g, (c) => (c === '\n' ? ' ' : `#${c.charCodeAt(0)};`));
 const round = (size: number) => Number(size.toPrecision(3));
+/** Mermaid has no exponents, which JavaScript uses below 1e-6. */
+const sizeText = (size: number) => (size < 1e-6 ? size.toFixed(20).replace(/\.?0+$/, '') : String(size));
 const VALUE_TOKEN = /^(#[0-9a-f]{3,8}|[+-]?(\d+(\.\d+)?|\.\d+)|[a-z_][\w-]*)$/i;
 const valueText = (value: string) =>
   /^rgba?\([\d.,\s]+\)$/i.test(value) || value.split(' ').every((token) => VALUE_TOKEN.test(token) && !KEYWORD.test(token))
@@ -238,7 +240,7 @@ export function toMermaid(d: Drawing): string {
     lines.push(
       `  ${single ? 'set' : 'union'} ${idsText(region.sets)}` +
         (label === undefined ? '' : labelText(label)) +
-        (isDefault ? '' : `:${size}`),
+        (isDefault ? '' : `:${sizeText(size)}`),
     );
     for (const t of texts) {
       if (t === title) continue;
@@ -405,6 +407,17 @@ function layOut(d: Drawing, pele: Pele): void {
 }
 
 /**
+ * Makes the overlaps on the canvas the declared ones. Call this before you add, resize, or remove a circle. That can
+ * rescale other circles, and only declared overlaps keep their size then. Without a declared set, no circle shrinks.
+ */
+export function commit(d: Drawing, pele: Pele): void {
+  if (d.circles.every((c) => declaredSize(d, c) === undefined)) return;
+  const { sizes } = openMermaid(toMermaid(d), pele).origin;
+  for (const c of d.circles) c.declaredRadius = c.r;
+  d.origin = { circles: Object.fromEntries(d.circles.map((c) => [c.id, { ...c }])), sizes };
+}
+
+/**
  * Call this after a circle was added or resized. If Pele then draws small sets at another radius, and that affects
  * an overlap that the user did not touch, the centers on the canvas are out of date.
  */
@@ -427,13 +440,7 @@ export function removeCircle(d: Drawing, id: string): void {
 
 /** Removes a circle, and lays the others out again if Pele then draws them at another radius. */
 export function deleteCircle(d: Drawing, id: string, pele: Pele): void {
-  const rest = structuredClone(d);
-  removeCircle(rest, id);
-  const changes = fitRadii(rest);
-  if (changes) layOut(d, pele);
+  commit(d, pele);
   removeCircle(d, id);
-  if (changes) {
-    fitRadii(d);
-    layOut(d, pele);
-  }
+  if (fitRadii(d)) layOut(d, pele);
 }
