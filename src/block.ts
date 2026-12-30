@@ -8,12 +8,13 @@ export interface Block {
 const OPEN = /^((?:\s|>|[-*+]\s|\d+[.)]\s)*)(`{3,}|~{3,})\s*([^\s`]*)/;
 
 interface Fence extends Block {
+  mark: string;
   lang: string;
   closed: boolean;
 }
 
-function fenceAt(lines: string[], line: number): Fence | undefined {
-  for (let from = 0; from <= line && from < lines.length; from++) {
+function* fencesIn(lines: string[]): Generator<Fence> {
+  for (let from = 0; from < lines.length; from++) {
     const open = OPEN.exec(lines[from]!);
     if (!open) continue;
     const fence = open[2]!;
@@ -26,21 +27,40 @@ function fenceAt(lines: string[], line: number): Fence | undefined {
     };
     let to = from + 1;
     while (to < lines.length && !isClose(lines[to]!)) to++;
-    if (line <= to) {
-      const source = lines.slice(from + 1, to).map(strip).join('\n');
-      return { from, to, prefix, source, lang: open[3]!.toLowerCase(), closed: to < lines.length };
-    }
+    const source = lines.slice(from + 1, to).map(strip).join('\n');
+    yield { from, to, prefix, source, mark: fence, lang: open[3]!.toLowerCase(), closed: to < lines.length };
     from = to;
+  }
+}
+
+function fenceAt(lines: string[], line: number): Fence | undefined {
+  for (const fence of fencesIn(lines)) {
+    if (line <= fence.to) return line < fence.from ? undefined : fence;
   }
   return undefined;
 }
 
-/** Finds the Mermaid Venn code block that contains `line`. Fence lines count as inside. */
-export function findVennBlock(lines: string[], line: number): Block | undefined {
-  const fence = fenceAt(lines, line);
+function toVennBlock(fence: Fence | undefined): Block | undefined {
   if (!fence?.closed || fence.lang !== 'mermaid' || !splitSource(fence.source)) return undefined;
   const { from, to, prefix, source } = fence;
   return { from, to, prefix, source };
+}
+
+/** Finds the Mermaid Venn code block that contains `line`. Fence lines count as inside. */
+export function findVennBlock(lines: string[], line: number): Block | undefined {
+  return toVennBlock(fenceAt(lines, line));
+}
+
+/**
+ * Finds the Venn block behind diagram `index` of the `count` diagrams that Obsidian drew from lines `from` to `to`.
+ * Undefined if the diagrams and the blocks cannot be paired with certainty.
+ */
+export function findDrawnBlock(lines: string[], from: number, to: number, index: number, count: number): Block | undefined {
+  const fences = [...fencesIn(lines)].filter((fence) => fence.to >= from && fence.from <= to);
+  // Obsidian ends an unclosed fence with its quote or list item. Here it runs on and hides the blocks after it.
+  if (fences.some((fence) => fence.from < from || fence.to > to || fence.source.includes(fence.mark))) return undefined;
+  const mermaid = fences.filter((fence) => fence.lang === 'mermaid');
+  return mermaid.length === count ? toVennBlock(mermaid[index]) : undefined;
 }
 
 /** Whether text inserted at `line` would land inside a code block. */

@@ -1,5 +1,5 @@
-import { type Editor, loadMermaid, MarkdownView, Notice, Plugin, setIcon, setTooltip, type TFile } from 'obsidian';
-import { type Block, findVennBlock, isInCodeBlock } from './block.ts';
+import { type Editor, loadMermaid, type MarkdownPostProcessorContext, Notice, Plugin, setIcon, setTooltip, type TFile } from 'obsidian';
+import { type Block, findDrawnBlock, findVennBlock, isInCodeBlock, splitSource } from './block.ts';
 import { VennModal } from './editor.ts';
 import { fromTemplate, openMermaid, type Pele } from './venn.ts';
 
@@ -29,21 +29,37 @@ export default class MermaidVennEditor extends Plugin {
         );
       }),
     );
-    this.registerDomEvent(document, 'dblclick', (e) => this.openRendered(e), { capture: true });
-    this.registerMarkdownPostProcessor((el, ctx) => {
-      if (!el.querySelector('code.language-mermaid, .mermaid')) return;
-      const info = ctx.getSectionInfo(el);
-      const block = info && findVennBlock(info.text.split('\n'), info.lineStart);
-      const file = this.app.vault.getFileByPath(ctx.sourcePath);
-      if (!block || !file) return;
-      el.addClass('venn-block');
-      const button = el.createEl('button', { cls: 'venn-edit-button clickable-icon' });
+    const onDoubleClick = (e: MouseEvent) => this.openRendered(e);
+    const listen = (doc: Document) => this.registerDomEvent(doc, 'dblclick', onDoubleClick, { capture: true });
+    listen(document);
+    this.app.workspace.iterateAllLeaves((leaf) => listen(leaf.view.containerEl.doc));
+    this.registerEvent(this.app.workspace.on('window-open', (popout) => listen(popout.doc)));
+    this.registerMarkdownPostProcessor((el, ctx) => this.addButtons(el, ctx));
+  }
+
+  private addButtons(el: HTMLElement, ctx: MarkdownPostProcessorContext): void {
+    const file = this.app.vault.getFileByPath(ctx.sourcePath);
+    if (!file) return;
+    const diagrams = el.findAll('code.language-mermaid, .mermaid');
+    const inLiveCallout = el.parentElement?.hasClass('cm-callout');
+    diagrams.forEach((diagram, index) => {
+      const find = () => {
+        const info = ctx.getSectionInfo(el);
+        return info ? findDrawnBlock(info.text.split('\n'), info.lineStart, info.lineEnd, index, diagrams.length) : undefined;
+      };
+      if (inLiveCallout ? !splitSource(diagram.textContent) : !find()) return;
+      const box = createDiv('venn-block');
+      const drawing = diagram.closest('pre') ?? diagram;
+      drawing.replaceWith(box);
+      box.append(drawing);
+      const button = box.createEl('button', { cls: 'venn-edit-button clickable-icon' });
       setIcon(button, 'blend');
       setTooltip(button, 'Edit Venn diagram');
-      button.addEventListener('click', () => {
-        const current = ctx.getSectionInfo(el);
-        const now = current && findVennBlock(current.text.split('\n'), current.lineStart);
-        if (now) void this.openInFile(file, now);
+      button.addEventListener('click', (e) => {
+        e.stopPropagation(); // A click that reaches a Live Preview callout turns it into source.
+        if (inLiveCallout) return this.openInCallout(el, index, diagrams.length);
+        const block = find();
+        if (block) void this.openInFile(file, block);
       });
     });
   }
@@ -52,15 +68,34 @@ export default class MermaidVennEditor extends Plugin {
     return findVennBlock(editor.getValue().split('\n'), line);
   }
 
+  /** The active editor and its line that shows `widget`. */
+  private locate(widget: Element): { editor: Editor; line: number } | undefined {
+    const editor = this.app.workspace.activeEditor?.editor;
+    const cm = (editor as { cm?: { dom: HTMLElement; posAtDOM(node: Node): number } } | undefined)?.cm;
+    if (!editor || !cm?.dom.contains(widget)) return undefined;
+    return { editor, line: editor.offsetToPos(cm.posAtDOM(widget)).line };
+  }
+
   private openRendered(e: MouseEvent): void {
     const widget = (e.target as Element).closest('.cm-lang-mermaid');
     if (!widget?.querySelector('.pele-venn')) return;
-    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-    const cm = (view?.editor as { cm?: { posAtDOM(node: Node): number } } | undefined)?.cm;
-    if (!view || !cm) return;
+    const at = this.locate(widget);
+    if (!at) return;
     e.preventDefault();
     e.stopPropagation();
-    void this.openInEditor(view.editor, view.editor.offsetToPos(cm.posAtDOM(widget)).line);
+    void this.openInEditor(at.editor, at.line);
+  }
+
+  /** Opens a diagram in a Live Preview callout, where Obsidian does not tell which lines a diagram comes from. */
+  private openInCallout(callout: HTMLElement, index: number, count: number): void {
+    const at = this.locate(callout);
+    if (!at) return;
+    const lines = at.editor.getValue().split('\n');
+    let end = at.line;
+    while (/^\s*>/.test(lines[end + 1] ?? '')) end++;
+    const block = findDrawnBlock(lines, at.line, end, index, count);
+    if (block) void this.openInEditor(at.editor, block.from);
+    else new Notice('The code of this diagram was not found. Put the cursor in its code block and run "Insert or edit Venn diagram".');
   }
 
   private openAtCursor(editor: Editor): void {
