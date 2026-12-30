@@ -9,6 +9,8 @@ updates:
     groups:
       npm:
         patterns: ["*"]
+        # Pele must match the version in Obsidian, so its updates come in their own pull request.
+        exclude-patterns: ["pele"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
