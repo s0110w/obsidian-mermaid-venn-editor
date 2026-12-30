@@ -29,11 +29,15 @@ export async function check({ send, run, until, EXISTING }) {
     await mouse('mousePressed', at);
     await mouse('mouseReleased', at);
   };
-  const drag = async (x1, y1, x2, y2) => {
-    const [a, b] = [await toScreen(x1, y1), await toScreen(x2, y2)];
-    await mouse('mousePressed', a);
-    for (let i = 1; i <= 5; i++) await mouse('mouseMoved', [a[0] + ((b[0] - a[0]) * i) / 5, a[1] + ((b[1] - a[1]) * i) / 5]);
-    await mouse('mouseReleased', b);
+  const drag = async (x1, y1, ...stops) => {
+    let at = await toScreen(x1, y1);
+    await mouse('mousePressed', at);
+    for (let s = 0; s < stops.length; s += 2) {
+      const [a, b] = [at, await toScreen(stops[s], stops[s + 1])];
+      for (let i = 1; i <= 5; i++) await mouse('mouseMoved', [a[0] + ((b[0] - a[0]) * i) / 5, a[1] + ((b[1] - a[1]) * i) / 5]);
+      at = b;
+    }
+    await mouse('mouseReleased', at);
   };
   const type = (text) => send('Input.insertText', { text });
   const KEYS = { Escape: 27, Enter: 13 };
@@ -133,6 +137,33 @@ export async function check({ send, run, until, EXISTING }) {
   await press('Escape');
   await press('Escape');
   ok('a second Escape discards the changes', await closed());
+
+  await command(0, 5);
+  await opened();
+  await run(`[...document.querySelectorAll('.venn-toolbar button')].find((b) => b.textContent === 'Subset').click()`);
+  const [outer, inner] = await circles();
+  const handle = ({ x, y, r }, to = r) => [x + to * Math.SQRT1_2, y + to * Math.SQRT1_2];
+  await drag(inner.x, inner.y, inner.x - 10, inner.y);
+  await drag(...handle({ ...inner, x: inner.x - 10 }), inner.x, inner.y);
+  const small = (await circles())[1];
+  ok('a circle stops shrinking at the smallest radius that Obsidian draws', Math.abs(small.r - outer.r * 0.3) < 0.1, JSON.stringify(small));
+  const [noteOuter, noteInner] = await run(
+    `return [...document.querySelectorAll('.venn-preview .pele-venn-set')].map((c) => ({ x: c.cx.baseVal.value, y: c.cy.baseVal.value, r: c.r.baseVal.value }))`,
+  );
+  const gap = noteOuter.r - noteInner.r - Math.hypot(noteOuter.x - noteInner.x, noteOuter.y - noteInner.y);
+  ok('the small circle stays inside in the note', gap > -0.1, String(gap));
+  await drag(outer.x - 120, outer.y, outer.x - 110, outer.y);
+  const grown = { ...outer, x: outer.x + 10 };
+  await drag(...handle(grown), ...handle(grown, 200));
+  ok('a small circle grows with the largest one', Math.abs((await circles())[1].r - 60) < 0.5, JSON.stringify(await circles()));
+  await press('z', MOD);
+  await drag(outer.x - 120, outer.y, outer.x - 110, outer.y);
+  const again = { ...grown, x: grown.x + 10 };
+  await drag(...handle(again), ...handle(again, 200), ...handle(again));
+  ok('a small circle shrinks back within the same drag', Math.abs((await circles())[1].r - small.r) < 0.5, JSON.stringify(await circles()));
+  await press('Escape');
+  await press('Escape');
+  await closed();
 
   await show('Existing.md', 'preview');
   await until(`document.querySelector('.markdown-preview-view .venn-edit-button')`);
