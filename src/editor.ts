@@ -1,7 +1,7 @@
 import { type App, Modal, Notice, sanitizeHTMLToDom, setIcon } from 'obsidian';
 import {
-  addCircle, CANVAS, type Circle, type Drawing, fromTemplate, key, MAX_CIRCLES, type Pele, type Point, type Region,
-  regions, removeCircle, resizeCircle, setsAt, spot, strayTexts, TEMPLATES, toMermaid,
+  addCircle, CANVAS, type Circle, deleteCircle, type Drawing, fromTemplate, key, MAX_CIRCLES, type Pele, type Point,
+  type Region, regions, resizeCircle, setsAt, settle, spot, strayTexts, TEMPLATES, toMermaid,
 } from './venn.ts';
 
 type Tool = 'select' | 'circle' | 'text';
@@ -262,6 +262,7 @@ export class VennModal extends Modal {
       const center = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
       this.checkpoint();
       const c = r < DRAG_THRESHOLD ? addCircle(this.drawing, start) : addCircle(this.drawing, center, Math.max(MIN_RADIUS, r));
+      settle(this.drawing, this.pele);
       this.selected = { kind: 'circle', id: c.id };
       this.tool = 'select';
       this.refresh();
@@ -269,6 +270,7 @@ export class VennModal extends Modal {
       return;
     }
     if (drag.kind === 'move' && !drag.moved) this.selected = drag.click;
+    if (drag.kind === 'resize' && drag.moved) settle(this.drawing, this.pele);
     if (drag.kind === 'text' && drag.moved) {
       const sets = setsAt(this.drawing, drag.at);
       if (sets.length > 0) this.change(() => (this.drawing.texts[drag.index]!.sets = sets));
@@ -329,7 +331,7 @@ export class VennModal extends Modal {
     const selection = this.selected;
     if (this.drag || (selection.kind !== 'circle' && selection.kind !== 'text')) return;
     this.change(() => {
-      if (selection.kind === 'circle') removeCircle(this.drawing, selection.id);
+      if (selection.kind === 'circle') deleteCircle(this.drawing, selection.id, this.pele);
       else this.drawing.texts.splice(selection.index, 1);
       this.selected = { kind: 'none' };
     });

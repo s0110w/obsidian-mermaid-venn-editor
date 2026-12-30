@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as pele from 'pele';
 import { findVennBlock, isInCodeBlock } from '../src/block.ts';
 import {
-  addCircle, commonArea, fromTemplate, openMermaid, regions, removeCircle, resizeCircle, setsAt, strayTexts, toMermaid,
+  addCircle, commonArea, deleteCircle, fromTemplate, openMermaid, regions, removeCircle, resizeCircle, setsAt, settle, strayTexts, toMermaid,
 } from '../src/venn.ts';
 
 const open = (source: string) => openMermaid(source, pele);
@@ -153,6 +153,70 @@ test('a set far smaller than the largest one can move inside it and keeps its si
   resizeCircle(d, 'SF', 40);
   assert.doesNotMatch(toMermaid(d), /set SF:67421\n/);
   assertMatchesNote(d, 'SF', 'US');
+});
+
+/** The share of the smaller circle that lies inside the larger one. */
+const share = (d: ReturnType<typeof open>, a: string, b: string) =>
+  commonArea([circle(d, a), circle(d, b)]) / (Math.PI * Math.min(circle(d, a).r, circle(d, b).r) ** 2);
+
+function assertSameShare(d: ReturnType<typeof open>, a: string, b: string) {
+  const [canvas, note] = [share(d, a, b), share(open(toMermaid(d)), a, b)];
+  assert.ok(Math.abs(canvas - note) < 0.02, `the canvas shows a share of ${canvas}, but the note shows ${note}`);
+}
+
+test('a set that the note drew inside another stays inside when a third set grows', () => {
+  const d = open('venn-beta\n  set A:100\n  set B:66.9\n  set C:9.04\n  union B,C:9.04');
+  resizeCircle(d, 'A', 115);
+  settle(d, pele);
+  assertMatchesNote(d, 'C', 'B');
+});
+
+test('an overlap between small sets that you do not touch keeps its size and label', () => {
+  const source = 'venn-beta\n  set US:1000\n  set SF:5\n  set LA:4\n  union SF,LA["both"]:3';
+  const edits: ((d: ReturnType<typeof open>) => void)[] = [
+    (d) => resizeCircle(d, 'US', 60),
+    (d) => resizeCircle(d, 'US', 200),
+    (d) => addCircle(d, { x: 60, y: 60 }, 200),
+    (d) => deleteCircle(d, 'US', pele),
+  ];
+  for (const edit of edits) {
+    const d = open(source);
+    edit(d);
+    settle(d, pele);
+    assert.match(toMermaid(d), /  set SF:5\n  set LA:4\n[^]*union SF,LA\["both"\]:3$/m);
+    assert.equal(strayTexts(d).length, 0);
+    assertSameShare(d, 'SF', 'LA');
+  }
+});
+
+test('a circle drawn around a small set holds it in the note after the largest set is deleted', () => {
+  const d = open('venn-beta\n  set US:1000\n  set SF:5\n  set LA:4\n  union SF,LA["both"]:3');
+  deleteCircle(d, 'US', pele);
+  const { x, y, r } = circle(d, 'LA');
+  addCircle(d, { x, y }, r * 1.5);
+  settle(d, pele);
+  assertMatchesNote(d, 'LA', 'A');
+});
+
+test('deleting the largest set keeps the overlaps that the canvas shows', () => {
+  const d = open('venn-beta\n  set US:125836021\n  set CA:395382\n  set SF:67421');
+  Object.assign(circle(d, 'SF'), { x: circle(d, 'CA').x + circle(d, 'CA').r, y: circle(d, 'CA').y });
+  const before = share(d, 'SF', 'CA');
+  deleteCircle(d, 'US', pele);
+  assert.ok(Math.abs(share(d, 'SF', 'CA') - before) < 0.02);
+  assertSameShare(d, 'SF', 'CA');
+  assert.match(toMermaid(d), /set CA:395382\n  set SF:67421\n/);
+
+  resizeCircle(d, 'CA', circle(d, 'CA').r * 1.1);
+  assert.match(toMermaid(d), /set CA:478000\n  set SF:67421\n/);
+});
+
+test('sets with a size of 0 do not affect new circles', () => {
+  const d = open('venn-beta\n  set A:100\n  set B:0');
+  deleteCircle(d, 'A', pele);
+  addCircle(d, { x: 100, y: 100 });
+  settle(d, pele);
+  assert.doesNotMatch(toMermaid(d), /set A:0/);
 });
 
 test('resizing a circle changes only its own size', () => {

@@ -40,7 +40,7 @@ export async function check({ send, run, until, EXISTING }) {
     await mouse('mouseReleased', at);
   };
   const type = (text) => send('Input.insertText', { text });
-  const KEYS = { Escape: 27, Enter: 13 };
+  const KEYS = { Escape: 27, Enter: 13, Delete: 46 };
   const press = async (key, modifiers = 0) => {
     const event = {
       key,
@@ -161,6 +161,26 @@ export async function check({ send, run, until, EXISTING }) {
   const again = { ...grown, x: grown.x + 10 };
   await drag(...handle(again), ...handle(again, 200), ...handle(again));
   ok('a small circle shrinks back within the same drag', Math.abs((await circles())[1].r - small.r) < 0.5, JSON.stringify(await circles()));
+  await press('Escape');
+  await press('Escape');
+  await closed();
+
+  const select = (name) =>
+    run(`const s = document.querySelector('.venn-panel select'); s.value = [...s.options].findIndex((o) => o.text === '${name}'); s.dispatchEvent(new Event('change')); document.querySelector('.venn-canvas svg').focus()`);
+  const KEPT = 'union SF,LA["both"]:3';
+  await run(`await app.vault.create('Small.md', ${JSON.stringify('```mermaid\nvenn-beta\n  set US:1000\n  set SF:5\n  set LA:4\n  ' + KEPT + '\n```\n')})`);
+  await show('Small.md', 'source');
+  await command(2, 0);
+  await opened();
+  await select('US');
+  const [us] = await circles();
+  await drag(...handle(us), ...handle(us, 60));
+  const resized = await circles();
+  ok('a resize keeps an overlap that it does not touch', (await code()).includes(KEPT) && Math.abs(resized[1].r / resized[0].r - 0.3) < 0.001, JSON.stringify(resized));
+  await select('US');
+  await press('Delete');
+  const left = await circles();
+  ok('a deleted set leaves the layout that the note shows', (await code()).includes(KEPT) && left.length === 2 && Math.abs(left[0].r - 110) < 0.1, JSON.stringify(left));
   await press('Escape');
   await press('Escape');
   await closed();
