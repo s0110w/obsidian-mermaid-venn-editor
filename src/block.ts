@@ -5,10 +5,9 @@ export interface Block {
   source: string;
 }
 
-const OPEN = /^((?:\s|>|[-*+]\s|\d+[.)]\s)*)(`{3,}|~{3,})\s*([^\s`]*)/;
+const OPEN = /^((?:\s|>|[-*+]\s|\d+[.)]\s)*)(`{3,}(?!.*`)|~{3,})\s*([^\s`]*)/;
 
 interface Fence extends Block {
-  mark: string;
   lang: string;
   closed: boolean;
 }
@@ -28,7 +27,7 @@ function* fencesIn(lines: string[]): Generator<Fence> {
     let to = from + 1;
     while (to < lines.length && !isClose(lines[to]!)) to++;
     const source = lines.slice(from + 1, to).map(strip).join('\n');
-    yield { from, to, prefix, source, mark: fence, lang: open[3]!.toLowerCase(), closed: to < lines.length };
+    yield { from, to, prefix, source, lang: open[3]!.toLowerCase(), closed: to < lines.length };
     from = to;
   }
 }
@@ -57,8 +56,9 @@ export function findVennBlock(lines: string[], line: number): Block | undefined 
  */
 export function findDrawnBlock(lines: string[], from: number, to: number, index: number, count: number): Block | undefined {
   const fences = [...fencesIn(lines)].filter((fence) => fence.to >= from && fence.from <= to);
-  // Obsidian ends an unclosed fence with its quote or list item. Here it runs on and hides the blocks after it.
-  if (fences.some((fence) => fence.from < from || fence.to > to || fence.source.includes(fence.mark))) return undefined;
+  // Obsidian ends an unclosed fence with its quote or list item. Here it runs on and can hide a block that is drawn.
+  const isUncertain = (fence: Fence) => fence.from < from || fence.to > to || fence.source.split('\n').some((line) => OPEN.test(line));
+  if (fences.some(isUncertain)) return undefined;
   const mermaid = fences.filter((fence) => fence.lang === 'mermaid');
   return mermaid.length === count ? toVennBlock(mermaid[index]) : undefined;
 }

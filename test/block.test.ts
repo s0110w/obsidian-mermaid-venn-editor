@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findDrawnBlock } from '../src/block.ts';
+import { findDrawnBlock, findVennBlock } from '../src/block.ts';
 
 const quote = (...lines: string[]) => lines.map((line) => `> ${line}`);
 const venn = (id: string) => ['```mermaid', 'venn-beta', `  set ${id}`, '```'];
@@ -31,4 +31,12 @@ test('no block is paired when an unclosed fence makes the counts agree by chance
   assert.equal(findDrawnBlock(pastEnd, 0, 3, 0, 1), undefined);
   const beforeStart = [...pastEnd, ...hidden];
   assert.equal(findDrawnBlock(beforeStart, 5, beforeStart.length - 1, 0, 1), undefined);
+  const indented = quote('[!note]', '', '    ~~~', '', ...venn('A'), '', '    ~~~', '', ...hidden);
+  assert.equal(findDrawnBlock(indented, 0, indented.length - 1, 0, 1), undefined);
+  const otherMark = quote('[!note]', '- ~~~js', `- ${open}`, ...rest.map((line) => `  ${line}`), '~~~', ...venn('B'));
+  assert.equal(findDrawnBlock(otherMark, 0, otherMark.length - 1, 0, 1), undefined);
+});
+
+test('inline code at the start of a line does not open a block', () => {
+  assert.equal(findVennBlock(['```mermaid``` is a language', ...venn('A')], 2)?.from, 1);
 });
