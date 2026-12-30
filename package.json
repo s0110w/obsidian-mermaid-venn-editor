@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "esbuild src/main.ts --bundle --external:obsidian --format=cjs --target=es2022 --outfile=main.js --sourcemap=inline --watch",
     "build": "tsc && esbuild src/main.ts --bundle --external:obsidian --format=cjs --target=es2022 --outfile=main.js --minify",
+    "build:playground": "tsc && node scripts/build-playground.mjs",
     "test": "node --test test/*.test.ts",
     "sandbox": "npm run build && node scripts/sandbox.mjs",
     "test:obsidian": "npm run build && node scripts/sandbox.mjs --test"

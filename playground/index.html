@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mermaid Venn Editor</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236c4ed9' stroke-width='2'%3E%3Ccircle cx='9' cy='12' r='6'/%3E%3Ccircle cx='15' cy='12' r='6'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./playground.css" />
+  </head>
+  <body>
+    <div class="pg-shell">
+      <header class="pg-header">
+        <h1 class="pg-title">Mermaid Venn Editor</h1>
+        <div class="pg-header-actions">
+          <button id="pg-theme" type="button">Dark mode</button>
+          <button id="pg-share" type="button">Share link</button>
+          <a
+            class="pg-link"
+            href="https://github.com/s0110w/obsidian-mermaid-venn-editor"
+            target="_blank"
+            rel="noopener noreferrer"
+          >GitHub</a>
+        </div>
+      </header>
+
+      <main class="pg-main">
+        <div id="pg-editor"></div>
+
+        <section class="pg-code-section" aria-labelledby="pg-code-label">
+          <div class="pg-code-bar">
+            <label id="pg-code-label" for="pg-code">Mermaid code</label>
+            <div class="pg-code-actions">
+              <button id="pg-apply" class="mod-cta" type="button">Apply code</button>
+              <button id="pg-copy-mermaid" type="button">Copy Mermaid</button>
+              <button id="pg-copy-markdown" type="button">Copy Markdown</button>
+              <button id="pg-copy-svg" type="button">Copy SVG</button>
+            </div>
+          </div>
+          <p id="pg-error" class="pg-error" role="alert"></p>
+          <textarea
+            id="pg-code"
+            class="pg-code"
+            rows="10"
+            spellcheck="false"
+            aria-describedby="pg-error"
+          ></textarea>
+        </section>
+      </main>
+    </div>
+
+    <div id="pg-toast" class="pg-toast" role="status" aria-live="polite"></div>
+    <script type="module" src="./playground.js"></script>
+  </body>
+</html>
