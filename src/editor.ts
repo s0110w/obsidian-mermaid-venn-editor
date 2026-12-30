@@ -1,7 +1,7 @@
 import { type App, Modal, Notice, sanitizeHTMLToDom, setIcon } from 'obsidian';
 import {
-  addCircle, CANVAS, type Circle, type Drawing, fromTemplate, key, MAX_CIRCLES, type Pele, type Point, type Region,
-  regions, removeCircle, setsAt, spot, strayTexts, TEMPLATES, toMermaid,
+  addCircle, CANVAS, type Circle, contains, type Drawing, fromTemplate, innermost, key, MAX_CIRCLES, type Pele, type Point,
+  type Region, regions, removeCircle, setsAt, settleTexts, spot, strayTexts, TEMPLATES, toMermaid,
 } from './venn.ts';
 
 type Tool = 'select' | 'circle' | 'text';
@@ -204,12 +204,14 @@ export class VennModal extends Modal {
       this.drag = { kind: 'text', index, at: p, start: p, moved: false };
       this.selected = { kind: 'text', index };
     } else if (sets.length > 0) {
-      const inside = sets.map((id) => this.circle(id));
-      const selected = this.selected;
+      const selected = this.selected.kind === 'circle' ? this.circle(this.selected.id) : undefined;
       const c =
-        inside.find((x) => selected.kind === 'circle' && x.id === selected.id) ??
-        inside.reduce((a, b) => (Math.hypot(b.x - p.x, b.y - p.y) / b.r < Math.hypot(a.x - p.x, a.y - p.y) / a.r ? b : a));
-      const click: Selection = sets.length === 1 ? { kind: 'circle', id: c.id } : { kind: 'overlap', sets };
+        selected && contains(selected, p)
+          ? selected
+          : sets
+              .map((id) => this.circle(id))
+              .reduce((a, b) => (Math.hypot(b.x - p.x, b.y - p.y) / b.r < Math.hypot(a.x - p.x, a.y - p.y) / a.r ? b : a));
+      const click: Selection = sets.length === 1 ? { kind: 'circle', id: sets[0]! } : { kind: 'overlap', sets };
       this.drag = { kind: 'move', id: c.id, grab: { x: p.x - c.x, y: p.y - c.y }, start: p, click, moved: false };
     } else {
       this.selected = { kind: 'none' };
@@ -228,7 +230,10 @@ export class VennModal extends Modal {
     } else {
       if (!drag.moved) {
         if (drag.kind !== 'resize' && Math.hypot(p.x - drag.start.x, p.y - drag.start.y) < DRAG_THRESHOLD) return;
-        if (drag.kind !== 'text') this.checkpoint();
+        if (drag.kind !== 'text') {
+          this.checkpoint();
+          settleTexts(this.drawing, [drag.id]);
+        }
         if (drag.kind === 'move') this.selected = { kind: 'circle', id: drag.id };
         drag.moved = true;
       }
@@ -267,8 +272,12 @@ export class VennModal extends Modal {
     if (drag.kind === 'move' && !drag.moved) this.selected = drag.click;
     if (drag.kind === 'text' && drag.moved) {
       const sets = setsAt(this.drawing, drag.at);
-      if (sets.length > 0) this.change(() => (this.drawing.texts[drag.index]!.sets = sets));
-      else new Notice('Text must be inside a set.');
+      if (sets.length > 0) {
+        this.change(() => {
+          settleTexts(this.drawing, sets);
+          this.drawing.texts[drag.index]!.sets = sets;
+        });
+      } else new Notice('Text must be inside a set.');
     }
     this.refresh();
   }
@@ -293,7 +302,10 @@ export class VennModal extends Modal {
     else if (e.key === 'Enter') this.focusField();
     else if (arrow && this.selected.kind === 'circle' && !this.drag) {
       const c = this.circle(this.selected.id);
-      this.change(() => this.place(c, c.x + arrow[0], c.y + arrow[1]));
+      this.change(() => {
+        settleTexts(this.drawing, [c.id]);
+        this.place(c, c.x + arrow[0], c.y + arrow[1]);
+      });
     } else return;
     e.preventDefault();
   }
@@ -314,7 +326,8 @@ export class VennModal extends Modal {
 
   private addText(sets: string[]): void {
     this.change(() => {
-      this.drawing.texts.push({ sets, label: 'Text' });
+      settleTexts(this.drawing, sets);
+      this.drawing.texts.push({ sets: innermost(this.drawing, sets), label: 'Text' });
       this.selected = { kind: 'text', index: this.drawing.texts.length - 1 };
       this.tool = 'select';
     });
@@ -422,7 +435,7 @@ export class VennModal extends Modal {
     }
 
     const stray = strayTexts(drawing, visible);
-    const indexed = drawing.texts.map((text, index) => ({ text, index }));
+    const indexed = drawing.texts.map((text, index) => ({ text, index, region: key(innermost(drawing, text.sets)) }));
     const drawLines = (at: Point, lines: { content: string; index?: number; stray?: boolean }[]) =>
       lines.forEach((line, row) => {
         const held = drag?.kind === 'text' && drag.moved && drag.index === line.index;
@@ -436,7 +449,7 @@ export class VennModal extends Modal {
       });
 
     for (const region of visible) {
-      const own = indexed.filter(({ text }) => key(text.sets) === key(region.sets));
+      const own = indexed.filter((t) => t.region === key(region.sets));
       const single = region.sets.length === 1 ? region.circles[0] : undefined;
       if (!single && own.length === 0) continue;
       drawLines(spot(drawing, region), [
@@ -445,7 +458,7 @@ export class VennModal extends Modal {
       ]);
     }
     const drawn = new Set(visible.map((r) => key(r.sets)));
-    const undrawn = Map.groupBy(indexed.filter(({ text }) => !drawn.has(key(text.sets))), ({ text }) => key(text.sets));
+    const undrawn = Map.groupBy(indexed.filter((t) => !drawn.has(t.region)), (t) => t.region);
     for (const own of undrawn.values()) {
       const around = drawing.circles.filter((c) => own[0]!.text.sets.includes(c.id));
       const at =
@@ -508,7 +521,8 @@ export class VennModal extends Modal {
     }
     if (selection.kind === 'circle' || selection.kind === 'overlap') {
       const sets = selection.kind === 'circle' ? [selection.id] : selection.sets;
-      this.colorField(sets);
+      const covering = visible.findLast((r) => this.fill(r.sets) && key(innermost(drawing, r.sets)) === key(sets));
+      this.colorField(covering?.sets ?? sets);
       panel.createEl('button', { text: 'Add text here' }).addEventListener('click', () => this.addText(sets));
     }
   }

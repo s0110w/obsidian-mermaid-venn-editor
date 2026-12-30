@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as pele from 'pele';
 import { findVennBlock, isInCodeBlock } from '../src/block.ts';
 import {
-  addCircle, commonArea, fromTemplate, key, openMermaid, regions, removeCircle, setsAt, spot, strayTexts, toMermaid,
+  addCircle, commonArea, fromTemplate, key, openMermaid, regions, removeCircle, setsAt, settleTexts, spot, strayTexts, toMermaid,
 } from '../src/venn.ts';
 
 const open = (source: string) => openMermaid(source, pele);
@@ -213,9 +213,15 @@ test('circles nested two levels deep are separate regions', () => {
 test('a nested circle that overlaps a third one keeps that overlap as a region', () => {
   const d = nest(['A', 400, 280, 160], ['B', 480, 280, 70], ['C', 580, 280, 90]);
   assert.deepEqual(setsAt(d, { x: 440, y: 280 }), ['B']);
-  assert.deepEqual(setsAt(d, { x: 520, y: 280 }), ['A', 'B', 'C']);
+  assert.deepEqual(setsAt(d, { x: 520, y: 280 }), ['B', 'C']);
   assert.deepEqual(setsAt(d, { x: 535, y: 340 }), ['A', 'C']);
   assert.ok(spot(d, regions(d).find((r) => key(r.sets) === key(['B']))!).x < 480, 'the name of B must stay out of C');
+
+  d.texts.push({ sets: ['A', 'B', 'C'], label: 'both' });
+  assert.match(toMermaid(d), /union B,C\["both"\]/);
+  settleTexts(d, ['A']);
+  circle(d, 'A').x -= 1000;
+  assert.equal(strayTexts(d).length, 0);
 });
 
 test('a label on an overlap that becomes nested is saved in the inner set', () => {
@@ -224,6 +230,38 @@ test('a label on an overlap that becomes nested is saved in the inner set', () =
   Object.assign(circle(d, 'B'), { x: circle(d, 'A').x + 20, r: 60 });
   assert.match(toMermaid(d), /set B:\S+\n    text t1\["Shared"\]/);
   assertApart(toMermaid(d), 'B', 'Shared');
+});
+
+const LABELLED = 'venn-beta\n  set A:20\n  set B:5\n    text t1["Own"]\n  union A,B["Shared"]:5\n    text t2["More"]';
+
+test('an existing label on nested sets is saved unchanged until its sets change', () => {
+  assert.equal(toMermaid(open(LABELLED)), LABELLED);
+
+  const moved = open(LABELLED);
+  circle(moved, 'B').x -= 4;
+  assert.match(toMermaid(moved), /set B:5\n    text t3\["Shared"\]\n    text t1\["Own"\]\n    text t2\["More"\]\n  union A,B:5$/);
+
+  const added = open(LABELLED);
+  settleTexts(added, ['B']);
+  added.texts.push({ sets: ['B'], label: 'New' });
+  for (const label of ['Own', 'Shared', 'More', 'New']) assertApart(toMermaid(added), 'B', label);
+});
+
+test('text in a nested circle goes with it when it leaves its parent', () => {
+  const d = open(LABELLED);
+  settleTexts(d, ['B']);
+  circle(d, 'B').x += 1000;
+  assert.equal(strayTexts(d).length, 0);
+  assert.deepEqual(d.texts.map((t) => [t.sets, t.label]), [[['B'], 'Shared'], [['B'], 'Own'], [['B'], 'More']]);
+});
+
+test('text in a removed nested circle stays in the circle around it', () => {
+  const d = nest(['A', 400, 280, 200], ['B', 420, 280, 130], ['C', 450, 280, 65]);
+  d.texts.push({ sets: ['C'], label: 'inner' }, { sets: ['A', 'B', 'C'], label: 'shared' });
+  removeCircle(d, 'C');
+  assert.deepEqual(d.texts.map((t) => t.sets), [['B'], ['B']]);
+  removeCircle(d, 'B');
+  assert.deepEqual(d.texts.map((t) => t.sets), [['A'], ['A']]);
 });
 
 test('syntax errors are thrown', () => {
