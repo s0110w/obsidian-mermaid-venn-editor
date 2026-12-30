@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as pele from 'pele';
 import { findVennBlock, isInCodeBlock } from '../src/block.ts';
 import {
-  addCircle, commonArea, fromTemplate, openMermaid, regions, removeCircle, setsAt, strayTexts, toMermaid,
+  addCircle, commonArea, fromTemplate, openMermaid, regions, removeCircle, resizeCircle, setsAt, strayTexts, toMermaid,
 } from '../src/venn.ts';
 
 const open = (source: string) => openMermaid(source, pele);
@@ -58,6 +58,42 @@ test('Obsidian draws the overlap at the size that the canvas shows', () => {
   assert.ok(Math.abs(share(d) - share(again)) < 0.01, `${share(d)} became ${share(again)}`);
 });
 
+const ratio = (d: ReturnType<typeof open>, inner: string, outer: string) => circle(d, inner).r / circle(d, outer).r;
+
+function assertInside(d: ReturnType<typeof open>, inner: string, outer: string) {
+  const [a, b] = [circle(d, outer), circle(d, inner)];
+  const out = Math.hypot(a.x - b.x, a.y - b.y) + b.r - a.r;
+  assert.ok(out < b.r * 0.001, `${inner} is ${((100 * out) / b.r).toFixed(1)}% of its radius outside ${outer}`);
+}
+
+function assertMatchesNote(d: ReturnType<typeof open>, inner: string, outer: string) {
+  const note = open(toMermaid(d));
+  assertInside(d, inner, outer);
+  assertInside(note, inner, outer);
+  const [canvas, drawn] = [ratio(d, inner, outer), ratio(note, inner, outer)];
+  assert.ok(Math.abs(canvas - drawn) < 0.005, `the canvas shows a ratio of ${canvas}, but the note shows ${drawn}`);
+}
+
+for (const r of [75, 48, 40, 20]) {
+  test(`the inner circle of the Subset template stays inside at a radius of ${r}`, () => {
+    const d = fromTemplate('subset');
+    resizeCircle(d, 'B', r);
+    assertMatchesNote(d, 'B', 'A');
+  });
+}
+
+test('a small circle grows with the largest circle', () => {
+  const resized = fromTemplate('subset');
+  resizeCircle(resized, 'B', 48);
+  resizeCircle(resized, 'A', 250);
+  assertMatchesNote(resized, 'B', 'A');
+
+  const added = fromTemplate('subset');
+  resizeCircle(added, 'B', 48);
+  addCircle(added, { x: 400, y: 280 }, 250);
+  assertMatchesNote(added, 'B', 'C');
+});
+
 const FULL = `---
 config:
   theme: dark
@@ -97,6 +133,26 @@ test('moving a circle changes its overlaps but not its size', () => {
   const saved = toMermaid(d);
   for (const line of ['set US:125836021', 'set SF:67421', 'set A:1234']) assert.ok(saved.includes(line), saved);
   assert.doesNotMatch(saved, /union US,A/);
+});
+
+test('a set far smaller than the largest one can move inside it and keeps its size', () => {
+  const d = open('venn-beta\n  set US:125836021\n  set SF:67421\n  union US,SF:100');
+  Object.assign(circle(d, 'SF'), { x: circle(d, 'US').x + 50, y: circle(d, 'US').y });
+  assert.match(toMermaid(d), /set US:125836021\n  set SF:67421\n/);
+  assertMatchesNote(d, 'SF', 'US');
+
+  for (const r of [160, 60]) {
+    circle(d, 'SF').x = circle(d, 'US').x;
+    resizeCircle(d, 'US', r);
+    assert.match(toMermaid(d), /set SF:67421\n/);
+    assertMatchesNote(d, 'SF', 'US');
+  }
+
+  resizeCircle(d, 'SF', 10);
+  assert.match(toMermaid(d), /set SF:67421\n/);
+  resizeCircle(d, 'SF', 40);
+  assert.doesNotMatch(toMermaid(d), /set SF:67421\n/);
+  assertMatchesNote(d, 'SF', 'US');
 });
 
 test('resizing a circle changes only its own size', () => {

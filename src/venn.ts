@@ -345,6 +345,10 @@ export function addCircle(d: Drawing, at: Point, r = DEFAULT_RADIUS): Circle {
   return circle;
 }
 
+export function resizeCircle(d: Drawing, id: string, r: number): void {
+  d.circles.find((c) => c.id === id)!.r = r;
+}
+
 /** Removes a circle. Its texts stay in the sets that remain. */
 export function removeCircle(d: Drawing, id: string): void {
   d.circles = d.circles.filter((c) => c.id !== id);

@@ -1,7 +1,7 @@
 import { type App, Modal, Notice, sanitizeHTMLToDom, setIcon } from 'obsidian';
 import {
   addCircle, CANVAS, type Circle, type Drawing, fromTemplate, key, MAX_CIRCLES, type Pele, type Point, type Region,
-  regions, removeCircle, setsAt, spot, strayTexts, TEMPLATES, toMermaid,
+  regions, removeCircle, resizeCircle, setsAt, spot, strayTexts, TEMPLATES, toMermaid,
 } from './venn.ts';
 
 type Tool = 'select' | 'circle' | 'text';
@@ -237,7 +237,7 @@ export class VennModal extends Modal {
       } else {
         const c = this.circle(drag.id);
         if (drag.kind === 'move') this.place(c, p.x - drag.grab.x, p.y - drag.grab.y);
-        else c.r = Math.max(MIN_RADIUS, Math.hypot(clamped.x - c.x, clamped.y - c.y) + drag.grab);
+        else resizeCircle(this.drawing, c.id, Math.max(MIN_RADIUS, Math.hypot(clamped.x - c.x, clamped.y - c.y) + drag.grab));
       }
     }
     this.refresh();
