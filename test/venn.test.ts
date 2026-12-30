@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import * as pele from 'pele';
+import { findVennBlock } from '../src/block.ts';
+import {
+  addCircle, commonArea, fromTemplate, openMermaid, regions, removeCircle, setsAt, strayTexts, toMermaid,
+} from '../src/venn.ts';
+
+const open = (source: string) => openMermaid(source, pele);
+const circle = (d: ReturnType<typeof open>, id: string) => d.circles.find((c) => c.id === id)!;
+
+test('common area matches known geometry', () => {
+  const unit = (x: number, r = 1) => ({ id: 'x', x, y: 0, r });
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-3, `${a} is not near ${b}`);
+  near(commonArea([unit(0)]), Math.PI);
+  near(commonArea([unit(0), unit(1)]), (2 * Math.PI) / 3 - Math.sqrt(3) / 2);
+  near(commonArea([unit(0), unit(0.1, 0.5)]), Math.PI / 4);
+  assert.equal(commonArea([unit(0), unit(2)]), 0);
+});
+
+test('a drawing becomes sets, overlaps, sizes and texts', () => {
+  const d = fromTemplate('two');
+  d.title = 'Team';
+  circle(d, 'A').label = 'Frontend';
+  d.texts.push({ sets: ['A', 'B'], label: 'API' }, { sets: ['A', 'B'], label: 'Types' }, { sets: ['A'], label: 'React' });
+  const lines = toMermaid(d).split('\n');
+  assert.deepEqual(lines.map((l) => l.replace(/:\d+\.\d+$/, ':N')), [
+    'venn-beta',
+    '  title Team',
+    '  set A["Frontend"]:100',
+    '    text t1["React"]',
+    '  set B:100',
+    '  union A,B["API"]:N',
+    '    text t2["Types"]',
+  ]);
+});
+
+test('circles that do not touch produce no union, and nested circles produce a full overlap', () => {
+  const d = fromTemplate('two');
+  circle(d, 'B').x += 400;
+  assert.doesNotMatch(toMermaid(d), /union/);
+
+  const nested = open(toMermaid(fromTemplate('subset')));
+  const [a, b] = [circle(nested, 'A'), circle(nested, 'B')];
+  assert.ok(Math.hypot(a.x - b.x, a.y - b.y) + b.r <= a.r * 1.01, 'B must be drawn inside A');
+});
+
+test('three circles produce every overlap', () => {
+  const unions = toMermaid(fromTemplate('three')).match(/union \S+?(?=:|$)/gm);
+  assert.deepEqual(unions, ['union A,B', 'union A,C', 'union B,C', 'union A,B,C']);
+});
+
+test('Obsidian draws the overlap at the size that the canvas shows', () => {
+  const d = fromTemplate('two');
+  circle(d, 'B').r = 70;
+  const again = open(toMermaid(d));
+  const share = (x: typeof d) => commonArea(x.circles) / commonArea([circle(x, 'B')]);
+  assert.ok(Math.abs(share(d) - share(again)) < 0.01, `${share(d)} became ${share(again)}`);
+});
+
+const FULL = `---
+config:
+  theme: dark
+---
+%% top
+venn-beta
+  title Team; overlap
+  set A["Al #quot;x#quot; ]"]:20
+    text t1["React"]
+  set "Foo Bar":12
+  union A,"Foo Bar"["AB"]:3
+    text t2
+  style A fill:#ff6b6b, stroke-width:2
+  style A,"Foo Bar" fill:rgb(1, 2, 3), color:#222
+  style t1 color:#5c0000`.replace('Team; overlap', 'Team #35;1');
+
+test('an untouched diagram is saved unchanged', () => {
+  assert.equal(toMermaid(open(FULL)), FULL);
+  const defaults = 'venn-beta\n  set A\n  set B\n  set C\n  union A,B,C["All"]';
+  assert.equal(toMermaid(open(defaults)), defaults);
+  const disjoint = 'venn-beta\n  set A:30\n  set B:1\n  union A,B:0';
+  assert.equal(toMermaid(open(disjoint)), disjoint);
+});
+
+test('comments between statements survive', () => {
+  assert.match(toMermaid(open('venn-beta\n  set A\n  %% keep me\n  set B')), /%% keep me/);
+});
+
+test('special characters in labels and titles survive', () => {
+  const d = fromTemplate('two');
+  d.title = 'C#; "日本語"';
+  circle(d, 'A').label = 'a "b" ] <x> %% c';
+  d.texts.push({ sets: ['A'], label: '集合; #1' });
+  const again = open(toMermaid(d));
+  assert.equal(again.title, d.title);
+  assert.equal(circle(again, 'A').label, 'a "b" ] <x> %% c');
+  assert.equal(again.texts[0]!.label, '集合; #1');
+});
+
+test('a text whose region disappears is reported', () => {
+  const d = fromTemplate('two');
+  d.texts.push({ sets: ['A', 'B'], label: 'both' });
+  assert.equal(strayTexts(d).length, 0);
+  circle(d, 'B').x += 400;
+  assert.equal(strayTexts(d).length, 1);
+});
+
+test('removing a set keeps its shared texts and frees its id', () => {
+  const d = fromTemplate('two');
+  d.texts.push({ sets: ['A', 'B'], label: 'both' }, { sets: ['B'], label: 'only B' });
+  removeCircle(d, 'B');
+  assert.deepEqual(d.texts.map((t) => [t.sets, t.label]), [[['A'], 'both']]);
+  assert.equal(addCircle(d, { x: 0, y: 0 }).id, 'B');
+});
+
+test('a point maps to the sets that contain it', () => {
+  const d = fromTemplate('two');
+  assert.deepEqual(setsAt(d, { x: 400, y: 280 }), ['A', 'B']);
+  assert.deepEqual(setsAt(d, { x: 260, y: 280 }), ['A']);
+  assert.deepEqual(setsAt(d, { x: 5, y: 5 }), []);
+  assert.equal(regions(d).length, 3);
+});
+
+test('syntax errors are thrown', () => {
+  assert.throws(() => open('venn-beta\n  union A,B'));
+});
+
+test('the block at the cursor is found', () => {
+  const lines = ['x', '```mermaid', 'venn-beta', '  set A', '```', '> - ```mermaid', '>   venn', '>     set B', '>   ```', '```mermaid', 'pie', '```'];
+  assert.deepEqual(findVennBlock(lines, 1), { from: 1, to: 4, prefix: '', source: 'venn-beta\n  set A' });
+  assert.deepEqual(findVennBlock(lines, 7), { from: 5, to: 8, prefix: '>   ', source: 'venn\n  set B' });
+  for (const outside of [0, 10]) assert.equal(findVennBlock(lines, outside), undefined);
+  assert.equal(findVennBlock(['```mermaid', 'venn-beta'], 1), undefined);
+});

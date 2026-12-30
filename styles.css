@@ -1,0 +1,208 @@
+.venn-editor-modal {
+  --dialog-width: 1100px;
+  --dialog-max-width: 95vw;
+}
+
+.venn-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: var(--size-4-3);
+}
+
+.venn-toolbar,
+.venn-footer {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-1);
+}
+
+.venn-footer {
+  justify-content: flex-end;
+  gap: var(--size-4-2);
+}
+
+.venn-toolbar .clickable-icon[aria-pressed='true'] {
+  color: var(--text-on-accent);
+  background-color: var(--interactive-accent);
+}
+
+.venn-toolbar .clickable-icon:disabled {
+  opacity: 0.35;
+}
+
+.venn-divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 var(--size-4-1);
+  background-color: var(--background-modifier-border);
+}
+
+.venn-muted,
+.venn-hint,
+.venn-side h4 {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.venn-side h4 {
+  margin: 0;
+}
+
+.venn-canvas svg {
+  display: block;
+  width: 100%;
+  max-height: 60vh;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background-color: var(--background-primary);
+  touch-action: none;
+  user-select: none;
+}
+
+.venn-canvas svg:focus-visible {
+  outline: 2px solid var(--background-modifier-border-focus);
+}
+
+.venn-canvas svg[data-tool='circle'] {
+  cursor: crosshair;
+}
+
+.venn-canvas svg[data-tool='text'] {
+  cursor: text;
+}
+
+.venn-hint {
+  margin-top: var(--size-4-1);
+}
+
+.venn-circle {
+  fill: var(--venn-color);
+  fill-opacity: 0.2;
+  stroke: var(--venn-color);
+  stroke-width: 1.5;
+}
+
+.venn-circle.is-selected {
+  stroke-width: 4;
+}
+
+.venn-canvas svg[data-tool='select'] .venn-circle,
+.venn-canvas svg[data-tool='select'] .venn-text {
+  cursor: move;
+}
+
+.venn-overlap,
+.venn-highlight,
+.venn-set-label,
+.venn-draft {
+  pointer-events: none;
+}
+
+.venn-highlight {
+  fill: var(--interactive-accent);
+  fill-opacity: 0.35;
+}
+
+.venn-text {
+  fill: var(--text-normal);
+  stroke: var(--background-primary);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font-size: 15px;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.venn-set-label {
+  font-weight: var(--font-semibold);
+}
+
+.venn-text.is-selected {
+  fill: var(--text-accent);
+  text-decoration: underline;
+}
+
+.venn-text.is-stray {
+  fill: var(--text-error);
+}
+
+.venn-handle {
+  fill: var(--background-primary);
+  stroke: var(--interactive-accent);
+  stroke-width: 3;
+  cursor: nwse-resize;
+}
+
+.venn-draft {
+  fill: none;
+  stroke: var(--interactive-accent);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+.venn-side,
+.venn-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  min-width: 0;
+}
+
+.venn-panel label {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center;
+  font-size: var(--font-ui-small);
+}
+
+.venn-color {
+  display: flex;
+  gap: var(--size-4-2);
+}
+
+.venn-preview {
+  min-height: 160px;
+  text-align: center;
+}
+
+.venn-preview svg {
+  max-width: 100%;
+  max-height: 260px;
+}
+
+.venn-side pre {
+  overflow: auto;
+  font-size: var(--font-ui-smaller);
+  user-select: text;
+}
+
+.venn-block {
+  position: relative;
+}
+
+.venn-edit-button {
+  position: absolute;
+  bottom: var(--size-4-2);
+  inset-inline-end: var(--size-4-2);
+  opacity: 0;
+}
+
+.venn-block:hover .venn-edit-button,
+.venn-edit-button:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .venn-edit-button {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 800px) {
+  .venn-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

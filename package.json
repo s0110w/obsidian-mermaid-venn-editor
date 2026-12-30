@@ -1,0 +1,19 @@
+{
+  "name": "obsidian-mermaid-venn-editor",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "esbuild src/main.ts --bundle --external:obsidian --format=cjs --target=es2022 --outfile=main.js --sourcemap=inline --watch",
+    "build": "tsc && esbuild src/main.ts --bundle --external:obsidian --format=cjs --target=es2022 --outfile=main.js --minify",
+    "test": "node --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "obsidian": "^1.16.0",
+    "pele": "^1.13.0",
+    "typescript": "^7.1.2"
+  }
+}

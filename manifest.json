@@ -1,0 +1,10 @@
+{
+  "id": "mermaid-venn-editor",
+  "name": "Mermaid Venn Editor",
+  "version": "0.1.0",
+  "minAppVersion": "1.15.0",
+  "description": "Draw Venn diagrams on a canvas and save them as Mermaid code blocks.",
+  "author": "s0110w",
+  "authorUrl": "https://github.com/s0110w",
+  "isDesktopOnly": false
+}
