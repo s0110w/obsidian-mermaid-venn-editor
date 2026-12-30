@@ -1,7 +1,7 @@
 import { parse, register, render } from 'pele/core';
 import venn from 'pele/diagrams/venn';
 import { type IconName, VennEditor } from './editor.ts';
-import { codeToHash, readHash } from './share.ts';
+import { codeToHash, markdownBlock, readHash } from './share.ts';
 import { type Drawing, openMermaid, type Pele } from './venn.ts';
 
 register(venn);
@@ -109,6 +109,7 @@ const editorHost = byId('pg-editor', HTMLDivElement);
 const codeInput = byId('pg-code', HTMLTextAreaElement);
 const codeError = byId('pg-error', HTMLParagraphElement);
 const applyButton = byId('pg-apply', HTMLButtonElement);
+const revertButton = byId('pg-revert', HTMLButtonElement);
 const copyMermaidButton = byId('pg-copy-mermaid', HTMLButtonElement);
 const copyMarkdownButton = byId('pg-copy-markdown', HTMLButtonElement);
 const copySvgButton = byId('pg-copy-svg', HTMLButtonElement);
@@ -124,12 +125,14 @@ function notify(message: string): void {
   toastTimer = window.setTimeout(() => toast.classList.remove('is-visible'), 3000);
 }
 
-async function copyText(text: string, label: string): Promise<void> {
+async function copyText(text: string, label: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     notify(`${label} copied.`);
+    return true;
   } catch {
     notify(`Could not copy ${label.toLowerCase()}.`);
+    return false;
   }
 }
 
@@ -185,7 +188,8 @@ function loadInitial(): { drawing: Drawing; warning?: string } {
 }
 
 const initial = loadInitial();
-let lastSource = '';
+/** Whether the code has edits that are not in the diagram yet. */
+let dirty = false;
 const editor = new VennEditor(editorHost, pele, initial.drawing, {
   notify,
   setIcon,
@@ -193,30 +197,77 @@ const editor = new VennEditor(editorHost, pele, initial.drawing, {
   previewTitle: 'Rendered preview',
   showCode: false,
   onChange: (source) => {
-    if (source === lastSource) return;
-    lastSource = source;
-    if (document.activeElement !== codeInput) {
-      codeInput.value = source;
-      codeError.textContent = '';
-    }
+    if (!dirty) showSource(source);
   },
 });
 
 if (initial.warning) notify(initial.warning);
 
-function applyCode(): void {
+/** What the page can restore: the starter diagram, the link, or the last copy. */
+let savedSource = editor.source();
+
+function showSource(source: string): void {
+  dirty = false;
+  revertButton.hidden = true;
+  codeInput.value = source;
+  codeError.textContent = '';
+}
+
+/** Puts the edits of the code into the diagram. Returns false, and keeps the edits, if the code is not valid. */
+function applyCode(): boolean {
+  if (!dirty) return true;
   try {
-    const drawing = openMermaid(codeInput.value, pele);
-    codeError.textContent = '';
-    editor.load(drawing);
-    lastSource = editor.source();
-    codeInput.value = lastSource;
+    editor.load(openMermaid(codeInput.value, pele));
   } catch (error) {
     codeError.textContent = error instanceof Error ? error.message : String(error);
+    return false;
+  }
+  showSource(editor.source());
+  return true;
+}
+
+codeInput.addEventListener('input', () => {
+  dirty = true;
+  revertButton.hidden = false;
+});
+applyButton.addEventListener('click', applyCode);
+revertButton.addEventListener('click', () => showSource(editor.source()));
+
+// The diagram and the code must not change apart. So the first press or focus in the diagram only applies the code.
+const applyFirst = (e: Event) => {
+  if (!dirty) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (applyCode()) editor.focus();
+  else {
+    notify('The code has an error. Fix it, or revert the code to edit the diagram.');
+    codeInput.focus();
+  }
+};
+editorHost.addEventListener('pointerdown', applyFirst, true);
+editorHost.addEventListener('focusin', applyFirst, true);
+
+/** The diagram as code, or undefined if a part of it would be lost. */
+function output(): string | undefined {
+  if (!applyCode()) notify('The code has an error. Fix it, or revert the code first.');
+  else if (editor.hasStrayTexts()) notify('Some text is outside every region. Drag the red text into a region, or delete it.');
+  else return editor.source();
+  return undefined;
+}
+
+async function copyOutput(label: string, toText: (source: string) => string): Promise<void> {
+  const source = output();
+  if (source === undefined) return;
+  try {
+    if (await copyText(toText(source), label)) savedSource = source;
+  } catch (error) {
+    notify(error instanceof Error ? error.message : String(error));
   }
 }
 
-applyButton.addEventListener('click', applyCode);
+window.addEventListener('beforeunload', (e) => {
+  if (dirty || editor.source() !== savedSource) e.preventDefault();
+});
 
 codeInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing) {
@@ -225,21 +276,15 @@ codeInput.addEventListener('keydown', (e) => {
   }
 });
 
-copyMermaidButton.addEventListener('click', () => void copyText(editor.source(), 'Mermaid code'));
-copyMarkdownButton.addEventListener('click', () => void copyText(`\`\`\`mermaid\n${editor.source()}\n\`\`\``, 'Markdown block'));
-copySvgButton.addEventListener('click', () => {
-  try {
-    void copyText(pele.render(editor.source()).svg, 'SVG');
-  } catch (error) {
-    notify(error instanceof Error ? error.message : String(error));
-  }
-});
-
-shareButton.addEventListener('click', () => {
-  const hash = codeToHash(editor.source());
-  history.replaceState(null, '', hash);
-  void copyText(location.href, 'Share link');
-});
+copyMermaidButton.addEventListener('click', () => void copyOutput('Mermaid code', (source) => source));
+copyMarkdownButton.addEventListener('click', () => void copyOutput('Markdown block', markdownBlock));
+copySvgButton.addEventListener('click', () => void copyOutput('SVG', (source) => pele.render(source).svg));
+shareButton.addEventListener('click', () =>
+  void copyOutput('Share link', (source) => {
+    history.replaceState(null, '', codeToHash(source));
+    return location.href;
+  }),
+);
 
 window.addEventListener('hashchange', () => {
   const hash = readHash(location.hash);
@@ -249,8 +294,11 @@ window.addEventListener('hashchange', () => {
     return;
   }
   if (hash.source === editor.source()) return;
+  if (dirty && !window.confirm('Open the link and discard the code that is not applied?')) return;
   try {
     editor.load(openMermaid(hash.source, pele));
+    savedSource = editor.source();
+    showSource(savedSource);
   } catch (error) {
     notify(`Could not open diagram from link: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -268,6 +316,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   const lower = e.key.toLowerCase();
+  if (dirty && (lower === 'z' || lower === 'y')) return applyFirst(e);
   if (lower === 'z') {
     e.preventDefault();
     if (e.shiftKey) editor.redo();

@@ -88,6 +88,8 @@ export class VennEditor {
   private tool: Tool = 'select';
   private selected: Selection = { kind: 'none' };
   private drag: Drag | undefined;
+  /** The pointer that drags. A touch captures its pointer by itself, so the capture alone does not tell fingers apart. */
+  private pointer: number | undefined;
   private undoStack: Drawing[] = [];
   private redoStack: Drawing[] = [];
   private composing = false;
@@ -122,8 +124,8 @@ export class VennEditor {
     this.hint = el(canvas, 'div', { cls: 'venn-hint', attr: { role: 'status' } });
     this.svg.addEventListener('pointerdown', (e) => this.onDown(e));
     this.svg.addEventListener('pointermove', (e) => this.onMove(e));
-    this.svg.addEventListener('pointerup', (e) => this.svg.hasPointerCapture(e.pointerId) && this.onUp());
-    this.svg.addEventListener('pointercancel', (e) => this.svg.hasPointerCapture(e.pointerId) && this.cancelDrag());
+    this.svg.addEventListener('pointerup', (e) => e.pointerId === this.pointer && this.onUp());
+    this.svg.addEventListener('pointercancel', (e) => e.pointerId === this.pointer && this.cancelDrag());
     this.svg.addEventListener('dblclick', () => this.focusField());
     this.svg.addEventListener('keydown', (e) => this.onKey(e));
 
@@ -181,7 +183,7 @@ export class VennEditor {
   }
 
   private travel(from: Drawing[], to: Drawing[]): boolean {
-    const target = this.drag ? undefined : from.pop();
+    const target = this.drag || this.composing ? undefined : from.pop();
     if (!target) return false;
     to.push(this.drawing);
     this.drawing = target;
@@ -238,13 +240,16 @@ export class VennEditor {
     } else {
       this.selected = { kind: 'none' };
     }
-    if (this.drag) this.svg.setPointerCapture(e.pointerId);
+    if (this.drag) {
+      this.pointer = e.pointerId;
+      this.svg.setPointerCapture(e.pointerId);
+    }
     this.refresh();
   }
 
   private onMove(e: PointerEvent): void {
     const drag = this.drag;
-    if (!drag || !this.svg.hasPointerCapture(e.pointerId)) return;
+    if (!drag || e.pointerId !== this.pointer) return;
     const p = this.point(e);
     const clamped = { x: Math.min(CANVAS.width, Math.max(0, p.x)), y: Math.min(CANVAS.height, Math.max(0, p.y)) };
     if (drag.kind === 'draw') {
@@ -407,7 +412,9 @@ export class VennEditor {
   }
 
   private fill(sets: string[]): string | undefined {
-    return this.drawing.styles[key(sets)]?.props['fill'];
+    const fill = this.drawing.styles[key(sets)]?.props['fill'];
+    // A url() here would make the browser contact another server.
+    return fill && CSS.supports('color', fill) && !/url\(|\\/i.test(fill) ? fill : undefined;
   }
 
   private renderCanvas(visible: Region[]): void {

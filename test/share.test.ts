@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { codeToHash, decodeCode, encodeCode, readHash } from '../src/share.ts';
+import { codeToHash, decodeCode, encodeCode, markdownBlock, readHash } from '../src/share.ts';
 
 test('encodeCode and decodeCode round-trip ASCII, UTF-8 Japanese, and emoji', () => {
   const samples = [
@@ -35,4 +35,14 @@ test('decodeCode and readHash reject malformed base64url and invalid UTF-8', () 
     assert.deepEqual(readHash(`#code=${bad}`), { kind: 'invalid' });
   }
   assert.deepEqual(readHash('#code='), { kind: 'invalid' });
+});
+
+test('encodeCode uses the characters that are safe in a link', () => {
+  assert.equal(encodeCode('???~~~'), 'Pz8_fn5-');
+  assert.equal(decodeCode('Pz8_fn5-'), '???~~~');
+});
+
+test('backticks in the source cannot end the Markdown block', () => {
+  assert.equal(markdownBlock('venn-beta'), '```mermaid\nvenn-beta\n```');
+  assert.equal(markdownBlock('%% ````\nvenn-beta'), '`````mermaid\n%% ````\nvenn-beta\n`````');
 });

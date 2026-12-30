@@ -37,3 +37,10 @@ export function readHash(hash: string): HashResult {
   const source = decodeCode(payload);
   return source === undefined ? { kind: 'invalid' } : { kind: 'ok', source };
 }
+
+/** The fence is longer than any run of backticks in the source, so the source cannot end the block. */
+export function markdownBlock(source: string): string {
+  const longest = Math.max(2, ...(source.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = '`'.repeat(longest + 1);
+  return `${fence}mermaid\n${source}\n${fence}`;
+}

@@ -2,6 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Mermaid Venn Editor</title>
     <link
@@ -36,6 +40,7 @@
             <label id="pg-code-label" for="pg-code">Mermaid code</label>
             <div class="pg-code-actions">
               <button id="pg-apply" class="mod-cta" type="button">Apply code</button>
+              <button id="pg-revert" type="button" hidden>Revert code</button>
               <button id="pg-copy-mermaid" type="button">Copy Mermaid</button>
               <button id="pg-copy-markdown" type="button">Copy Markdown</button>
               <button id="pg-copy-svg" type="button">Copy SVG</button>

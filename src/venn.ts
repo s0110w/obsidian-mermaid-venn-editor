@@ -127,7 +127,7 @@ export function spot(d: Drawing, region: Region): Point {
 /** Texts whose circles no longer overlap. Mermaid has no region to draw them in. */
 export function strayTexts(d: Drawing, visible = regions(d)): Text[] {
   const keys = new Set([...visible.map((r) => key(r.sets)), ...declaredKeys(d)]);
-  return d.texts.filter((t) => !keys.has(key(t.sets)));
+  return d.texts.filter((t) => t.label.trim() !== '' && !keys.has(key(t.sets)));
 }
 
 function declaredKeys(d: Drawing): string[] {
@@ -259,7 +259,7 @@ function bodyNotes(body: string): string[] {
       const start = line.replace(/"[^"]*"|\[[^\]"]*\]/g, (text) => ' '.repeat(text.length)).indexOf('%%');
       return start < 0 ? [] : [line.slice(start).trim()];
     });
-  return [...directives, ...comments];
+  return [...directives, ...comments.filter((comment) => /[^%\s]/.test(comment))];
 }
 
 function fromMermaid(head: string, body: string, parsed: VennModel, drawn: Circle[]): Drawing {
