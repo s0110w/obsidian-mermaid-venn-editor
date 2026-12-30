@@ -369,6 +369,16 @@ test('a new layout keeps the scale of the canvas', () => {
   assert.ok(Math.abs(circle(d, 'US').r - 160) < 0.5);
 });
 
+test('circles stay in place when the rescaled ones overlap nothing', () => {
+  const d = open('venn-beta\n  set US:1000\n  set SF:5\n  set LA:4');
+  circle(d, 'US').x -= 40;
+  const before = d.circles.map(({ id, x, y }) => ({ id, x, y }));
+  commit(d, pele);
+  resizeCircle(d, 'US', circle(d, 'US').r * 1.1);
+  settle(d, pele);
+  assert.deepEqual(d.circles.map(({ id, x, y }) => ({ id, x, y })), before);
+});
+
 test('extreme sizes do not block an edit', () => {
   const d = open('venn-beta\n  set A:9000000000000000000000\n  set B:5\n  set C:4\n  union B,C:3');
   assert.match(toMermaid(d), /set A:9000000000000000000000\n/);
