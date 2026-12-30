@@ -102,6 +102,8 @@ try {
   };
 
   await until('window.app?.workspace?.layoutReady');
+  const openVault = await run('return app.vault.adapter.basePath');
+  if (fs.realpathSync(openVault) !== fs.realpathSync(vault)) throw new Error(`Obsidian opened ${openVault} instead of the sandbox vault.`);
   await run(`await app.plugins.setEnable(true); await app.plugins.enablePluginAndSave(${JSON.stringify(ID)})`);
   await until(`document.querySelector('.modal-container')`, 1500);
   await run(`app.setting.close(); document.querySelectorAll('.modal-close-button, .modal-header-button').forEach((b) => b.click())`);
