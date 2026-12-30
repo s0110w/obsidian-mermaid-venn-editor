@@ -10,7 +10,7 @@ const open = (source: string) => openMermaid(source, pele);
 const circle = (d: ReturnType<typeof open>, id: string) => d.circles.find((c) => c.id === id)!;
 
 test('common area matches known geometry', () => {
-  const unit = (x: number, r = 1) => ({ id: 'x', x, y: 0, r });
+  const unit = (x: number, r = 1) => ({ x, y: 0, r });
   const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-3, `${a} is not near ${b}`);
   near(commonArea([unit(0)]), Math.PI);
   near(commonArea([unit(0), unit(1)]), (2 * Math.PI) / 3 - Math.sqrt(3) / 2);
@@ -52,7 +52,7 @@ test('three circles produce every overlap', () => {
 
 test('Obsidian draws the overlap at the size that the canvas shows', () => {
   const d = fromTemplate('two');
-  circle(d, 'B').r = 70;
+  resizeCircle(d, 'B', 70);
   const again = open(toMermaid(d));
   const share = (x: typeof d) => commonArea(x.circles) / commonArea([circle(x, 'B')]);
   assert.ok(Math.abs(share(d) - share(again)) < 0.01, `${share(d)} became ${share(again)}`);
@@ -221,7 +221,7 @@ test('sets with a size of 0 do not affect new circles', () => {
 
 test('resizing a circle changes only its own size', () => {
   const d = open('venn-beta\n  set A:1234\n  set B:1000');
-  circle(d, 'A').r *= 2;
+  resizeCircle(d, 'A', circle(d, 'A').r * 2);
   assert.match(toMermaid(d), /set A:4940\n  set B:1000\n/);
 });
 
@@ -335,8 +335,46 @@ test('resizing in a hand-drawn diagram does not lay it out again', () => {
     commit(d, pele);
     resizeCircle(d, 'A', r);
     settle(d, pele);
-    assert.deepEqual([circle(d, 'A').x, circle(d, 'A').y, circle(d, 'A').r], [x, y, r]);
+    assert.deepEqual([circle(d, 'A').x, circle(d, 'A').y], [x, y]);
+    assert.ok(Math.abs(circle(d, 'A').r - r) < 0.5);
   }
+});
+
+test('a set keeps its size when other circles grow, shrink, or go', () => {
+  const drawn = fromTemplate('subset');
+  resizeCircle(drawn, 'B', 48);
+  const size = circle(drawn, 'B').size;
+  const c = addCircle(drawn, { x: 400, y: 280 }, 250);
+  settle(drawn, pele);
+  deleteCircle(drawn, c.id, pele);
+  assert.equal(circle(drawn, 'B').size, size);
+  assert.ok(Math.abs(circle(drawn, 'B').r - 48) < 0.5);
+
+  const opened = open('venn-beta\n  set A:100\n  set B:20');
+  resizeCircle(opened, 'B', 36);
+  const b = circle(opened, 'B').size;
+  for (const factor of [1.6, 1 / 1.6]) {
+    commit(opened, pele);
+    resizeCircle(opened, 'A', circle(opened, 'A').r * factor);
+    settle(opened, pele);
+  }
+  assert.equal(circle(opened, 'B').size, b);
+});
+
+test('a new layout keeps the scale of the canvas', () => {
+  const d = open('venn-beta\n  set US:1000\n  set SF:5\n  set LA:4\n  union SF,LA:3');
+  commit(d, pele);
+  resizeCircle(d, 'US', 160);
+  settle(d, pele);
+  assert.ok(Math.abs(circle(d, 'US').r - 160) < 0.5);
+});
+
+test('extreme sizes do not block an edit', () => {
+  const d = open('venn-beta\n  set A:9000000000000000000000\n  set B:5\n  set C:4\n  union B,C:3');
+  assert.match(toMermaid(d), /set A:9000000000000000000000\n/);
+  deleteCircle(d, 'A', pele);
+  assert.equal(d.circles.length, 2);
+  assert.throws(() => open(`venn-beta\n  set A:${'9'.repeat(400)}\n  set B`));
 });
 
 test('sizes are written without exponents', () => {
