@@ -20,6 +20,11 @@ test('no block is paired when a hidden block makes the counts differ', () => {
   assert.equal(findDrawnBlock(lines, 0, lines.length - 1, 0, 1), undefined);
 });
 
+test('no block is paired when raw HTML can pass for a diagram', () => {
+  const lines = quote('[!note]', '<div class="mermaid">x</div>', '', ...venn('A'), '', '%%', ...venn('Hidden'), '%%');
+  assert.equal(findDrawnBlock(lines, 0, lines.length - 1, 1, 2), undefined);
+});
+
 test('no block is paired when an unclosed fence makes the counts agree by chance', () => {
   const [open = '', ...rest] = venn('A');
   const hidden = ['%%', ...venn('Hidden'), '%%'];

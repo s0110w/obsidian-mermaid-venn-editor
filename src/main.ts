@@ -1,4 +1,4 @@
-import { type Editor, loadMermaid, type MarkdownPostProcessorContext, Notice, Plugin, setIcon, setTooltip, type TFile } from 'obsidian';
+import { type Editor, loadMermaid, type MarkdownPostProcessorContext, MarkdownView, Notice, Plugin, setIcon, setTooltip, type TFile } from 'obsidian';
 import { type Block, findDrawnBlock, findPart, findVennBlock, isInCodeBlock, splitSource } from './block.ts';
 import { VennModal } from './editor.ts';
 import { fromTemplate, openMermaid, type Pele } from './venn.ts';
@@ -133,6 +133,9 @@ export default class MermaidVennEditor extends Plugin {
 
   /** Opens a block of `text`, which is the whole file, or a part of it if a note embeds a heading or a block. */
   private async openInFile(file: TFile, block: Block, text: string): Promise<void> {
+    for (const { view } of this.app.workspace.getLeavesOfType('markdown')) {
+      if (view instanceof MarkdownView && view.file === file) await view.save();
+    }
     const offset = findPart(await this.app.vault.read(file), text);
     if (offset === undefined) {
       new Notice(NOT_FOUND);
