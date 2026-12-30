@@ -1,5 +1,5 @@
 import { type Editor, loadMermaid, MarkdownView, Notice, Plugin, setIcon, setTooltip, type TFile } from 'obsidian';
-import { type Block, findVennBlock } from './block.ts';
+import { type Block, findVennBlock, isInCodeBlock } from './block.ts';
 import { VennModal } from './editor.ts';
 import { fromTemplate, openMermaid, type Pele } from './venn.ts';
 
@@ -79,6 +79,10 @@ export default class MermaidVennEditor extends Plugin {
         editor.replaceRange(text, { line: block.from + 1, ch: 0 }, { line: block.to, ch: 0 });
       });
     }
+    if (isInCodeBlock(editor.getValue().split('\n'), editor.getCursor('to'))) {
+      new Notice('Move the cursor out of the code block to insert a Venn diagram.');
+      return;
+    }
     return this.open(undefined, async (source) => {
       const cursor = editor.getCursor('to');
       const before = editor.getLine(cursor.line).slice(0, cursor.ch);
@@ -97,7 +101,8 @@ export default class MermaidVennEditor extends Plugin {
         if (now?.from !== block.from || now.source !== block.source) {
           throw new Error('The note changed while the editor was open.');
         }
-        lines.splice(now.from + 1, now.to - now.from - 1, ...bodyLines(now, source));
+        const end = lines[now.from]!.endsWith('\r') ? '\r' : '';
+        lines.splice(now.from + 1, now.to - now.from - 1, ...bodyLines(now, source).map((line) => line + end));
         return lines.join('\n');
       });
     });

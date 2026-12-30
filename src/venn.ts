@@ -1,3 +1,4 @@
+import type { VennModel } from 'pele';
 import { splitSource } from './block.ts';
 
 export interface Point {
@@ -93,8 +94,10 @@ export function regions(d: Drawing): Region[] {
   return found;
 }
 
+/** The sets of the smallest region that contains the point. An overlap too thin to be a region does not count. */
 export function setsAt(d: Drawing, p: Point): string[] {
-  return d.circles.filter((c) => Math.hypot(p.x - c.x, p.y - c.y) <= c.r).map((c) => c.id);
+  const inside = (c: Circle) => Math.hypot(p.x - c.x, p.y - c.y) <= c.r;
+  return regions(d).findLast((region) => region.circles.every(inside))?.sets ?? [];
 }
 
 /** The roomiest point of a region. It avoids the other circles when there is enough room. */
@@ -124,7 +127,7 @@ export function spot(d: Drawing, region: Region): Point {
 /** Texts whose circles no longer overlap. Mermaid has no region to draw them in. */
 export function strayTexts(d: Drawing, visible = regions(d)): Text[] {
   const keys = new Set([...visible.map((r) => key(r.sets)), ...declaredKeys(d)]);
-  return d.texts.filter((t) => !keys.has(key(t.sets)));
+  return d.texts.filter((t) => t.label.trim() !== '' && !keys.has(key(t.sets)));
 }
 
 function declaredKeys(d: Drawing): string[] {
@@ -137,8 +140,11 @@ const idText = (id: string) => (/^[A-Za-z_][\w-]*$/.test(id) && !KEYWORD.test(id
 const idsText = (ids: string[]) => ids.map(idText).join(',');
 const labelText = (label: string) => `["${label.replace(/"/g, '#quot;').replace(/\s*\n\s*/g, '<br>')}"]`;
 const titleText = (title: string) => title.replace(/[#;\n]/g, (c) => (c === '\n' ? ' ' : `#${c.charCodeAt(0)};`));
+const VALUE_TOKEN = /^(#[0-9a-f]{3,8}|[+-]?(\d+(\.\d+)?|\.\d+)|[a-z_][\w-]*)$/i;
 const valueText = (value: string) =>
-  /^(#[0-9a-f]{3,8}|rgba?\([\d.,\s]+\)|[\w.+-]+( [\w.+-]+)*)$/i.test(value) ? value : `"${value}"`;
+  /^rgba?\([\d.,\s]+\)$/i.test(value) || value.split(' ').every((token) => VALUE_TOKEN.test(token) && !KEYWORD.test(token))
+    ? value
+    : `"${value}"`;
 
 export function freeId(used: Set<string>, candidates: (n: number) => string): string {
   for (let n = 0; ; n++) {
@@ -151,7 +157,11 @@ export function freeId(used: Set<string>, candidates: (n: number) => string): st
 }
 
 const usedIds = (d: Drawing) =>
-  new Set([...d.circles.map((c) => c.id), ...d.texts.flatMap((t) => (t.id === undefined ? [] : [t.id]))]);
+  new Set([
+    ...d.circles.map((c) => c.id),
+    ...d.texts.flatMap((t) => (t.id === undefined ? [] : [t.id])),
+    ...Object.values(d.styles).flatMap(({ targets }) => (targets.length === 1 ? targets : [])),
+  ]);
 
 export function toMermaid(d: Drawing): string {
   const used = usedIds(d);
@@ -170,14 +180,15 @@ export function toMermaid(d: Drawing): string {
   const emitted = new Set<string>();
   for (const [k, region] of [...visible].sort(([, a], [, b]) => a.sets.length - b.sets.length)) {
     const single = region.sets.length === 1 ? region.circles[0] : undefined;
-    const texts = d.texts.filter((t) => key(t.sets) === k);
+    const texts = d.texts.filter((t) => key(t.sets) === k && t.label.trim() !== '');
     const fixed = region.circles.every((c) => unmoved(d, c));
     if (fixed && !declared.has(k) && texts.length === 0 && !d.styles[k]) continue;
     emitted.add(k);
 
     const title = single ? undefined : texts.find((t) => t.id === undefined);
     const label = single ? single.label : title?.label;
-    const size = fixed && declared.has(k) ? d.origin.sizes[k]! : Number((region.area * d.unit).toPrecision(3));
+    const sameSize = single ? d.origin.circles[single.id]?.r === single.r : fixed;
+    const size = (sameSize ? d.origin.sizes[k] : undefined) ?? Number((region.area * d.unit).toPrecision(3));
     const isDefault = size === 10 / region.sets.length ** 2;
     lines.push(
       `  ${single ? 'set' : 'union'} ${idsText(region.sets)}` +
@@ -199,14 +210,6 @@ export function toMermaid(d: Drawing): string {
   return d.head + lines.join('\n');
 }
 
-/** The part of Pele's parsed Venn model that this plugin reads. */
-interface ParsedVenn {
-  title?: string;
-  subsets: { sets: string[]; size: number; label?: string }[];
-  textNodes: { sets: string[]; id: string; label?: string }[];
-  styles: { targets: string[]; styles: Map<string, string> }[];
-}
-
 const decode = (text: string) =>
   text.replace(/ﬂ°°(\d+)¶ß/g, '#$1;').replace(/ﬂ°(\w+)¶ß/g, '#$1;').replace(/#(quot|34);/g, '"');
 const decodeTitle = (text: string) =>
@@ -222,10 +225,10 @@ export interface Pele {
 export function openMermaid(source: string, pele: Pele): Drawing {
   const parts = splitSource(source);
   if (!parts) throw new Error('This is not a Mermaid Venn diagram.');
-  const parsed = pele.parse(parts.body) as ParsedVenn;
+  const parsed = pele.parse(parts.body) as VennModel;
   const drawn = drawnCircles(pele.render(parts.body).svg);
-  if (drawn.length !== new Set(parsed.subsets.flatMap((s) => s.sets)).size) {
-    throw new Error('This version of Obsidian draws Venn diagrams in a way that the editor cannot read.');
+  if (key(drawn.map((c) => c.id)) !== key([...new Set(parsed.subsets.flatMap((s) => s.sets))])) {
+    throw new Error('The editor cannot match the drawn circles to the sets in the code.');
   }
   if (drawn.length > MAX_CIRCLES) throw new Error(`The editor supports up to ${MAX_CIRCLES} sets.`);
   return fromMermaid(parts.head, parts.body, parsed, drawn);
@@ -245,10 +248,23 @@ function drawnCircles(svg: string): Circle[] {
   });
 }
 
-function fromMermaid(head: string, body: string, parsed: ParsedVenn, drawn: Circle[]): Drawing {
-  const comments = body.split('\n').filter((line) => /^\s*%%/.test(line));
+/** Directives and comments in the body. Mermaid allows a comment after a statement, but not inside a title. */
+function bodyNotes(body: string): string[] {
+  const directives = body.match(/%%\{[\s\S]*?\}%%/g) ?? [];
+  const comments = body
+    .replace(/%%\{[\s\S]*?\}%%/g, '')
+    .split('\n')
+    .flatMap((line) => {
+      if (/^\s*title\s/i.test(line)) return [];
+      const start = line.replace(/"[^"]*"|\[[^\]"]*\]/g, (text) => ' '.repeat(text.length)).indexOf('%%');
+      return start < 0 ? [] : [line.slice(start).trim()];
+    });
+  return [...directives, ...comments.filter((comment) => /[^%\s]/.test(comment))];
+}
+
+function fromMermaid(head: string, body: string, parsed: VennModel, drawn: Circle[]): Drawing {
   const d: Drawing = {
-    head: head + comments.map((line) => line.trim() + '\n').join(''),
+    head: head + bodyNotes(body).map((note) => note + '\n').join(''),
     title: decodeTitle(parsed.title ?? ''),
     circles: [],
     texts: [],

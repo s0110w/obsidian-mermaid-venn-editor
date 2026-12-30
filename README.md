@@ -48,14 +48,14 @@ The arrow keys move the selected circle, and `Delete` removes the selection. `Ct
 - The first text in an overlap becomes the `union` label. Other texts become `text` nodes.
 - Colors become `style` statements.
 
-Declarations of circles that you do not move or resize keep their original sizes.
+A set keeps its original size until you resize its circle. An overlap keeps its original size until you move or resize one of its circles.
 
 ## Limits
 
 - Mermaid stores sizes, not positions. Obsidian can rotate or mirror your arrangement. The **Result in the note** preview shows the final layout.
 - With four or more sets, Obsidian approximates the overlaps.
 - The editor supports up to 8 sets.
-- Comments between statements move to the top of the block when you save.
+- Comments and directives inside the block move to its top when you save.
 - The plugin needs Obsidian 1.15 or later, which draws Mermaid with [Pele](https://github.com/obsidianmd/pele). It reads the circles from Pele's SVG output, so a change to that output can break editing of existing blocks.
 - The plugin has been tested on Obsidian 1.16.2 for macOS. It has not been tested on mobile.
 
@@ -73,7 +73,17 @@ npm run build
 1. Copy `main.js`, `manifest.json`, and `styles.css` to `.obsidian/plugins/mermaid-venn-editor/` in your vault.
 2. Turn on **Mermaid Venn Editor** in **Settings → Community plugins**.
 
-Run `npm test` to run the tests. They use the same Pele engine as Obsidian.
+## Test your changes
+
+| Command | What it does |
+| --- | --- |
+| `npm test` | Tests the conversion with the Pele engine that Obsidian uses. Obsidian does not start. |
+| `npm run sandbox` | Opens the plugin in your installed Obsidian, with a separate profile and a sample vault. Your own vaults are not touched. |
+| `npm run test:obsidian` | Starts a clean sandbox, drives the editor with mouse and keyboard events, and quits. |
+
+While a sandbox runs, Obsidian listens on a local debugging port without a password, so other programs on your computer can control the sandbox. A sandbox can also disconnect the `obsidian` command-line tool from your own Obsidian. Restart your own Obsidian to connect it again.
+
+The sandbox files are in `.sandbox/`. Delete that folder to start again. To run two sandboxes at once, use a separate clone or worktree for each and set `SANDBOX_PORT` to a free port. On Windows and Linux, set `OBSIDIAN_PATH` to the Obsidian executable. The sandbox has been tested on macOS only.
 
 ## License
 

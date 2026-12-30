@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as pele from 'pele';
-import { findVennBlock } from '../src/block.ts';
+import { findVennBlock, isInCodeBlock } from '../src/block.ts';
 import {
   addCircle, commonArea, fromTemplate, openMermaid, regions, removeCircle, setsAt, strayTexts, toMermaid,
 } from '../src/venn.ts';
@@ -82,8 +82,77 @@ test('an untouched diagram is saved unchanged', () => {
   assert.equal(toMermaid(open(disjoint)), disjoint);
 });
 
-test('comments between statements survive', () => {
-  assert.match(toMermaid(open('venn-beta\n  set A\n  %% keep me\n  set B')), /%% keep me/);
+test('comments and directives inside the block survive', () => {
+  const saved = toMermaid(open('venn-beta\n  set A["50%% x"]:20 %% core team\n  %% keep me\n  set B\n%%{init: {\n  "theme": "dark"\n}}%%'));
+  for (const note of [/^%% core team$/m, /^%% keep me$/m, /^%%\{init: \{\n  "theme": "dark"\n\}\}%%$/m, /A\["50%% x"\]:20$/m]) {
+    assert.match(saved, note);
+  }
+  assert.equal(toMermaid(open(saved)), saved);
+});
+
+test('moving a circle changes its overlaps but not its size', () => {
+  const d = open('venn-beta\n  set US:125836021\n  set SF:67421\n  set A:1234\n  union US,A:600');
+  circle(d, 'SF').x += 4;
+  circle(d, 'A').x += 1000;
+  const saved = toMermaid(d);
+  for (const line of ['set US:125836021', 'set SF:67421', 'set A:1234']) assert.ok(saved.includes(line), saved);
+  assert.doesNotMatch(saved, /union US,A/);
+});
+
+test('resizing a circle changes only its own size', () => {
+  const d = open('venn-beta\n  set A:1234\n  set B:1000');
+  circle(d, 'A').r *= 2;
+  assert.match(toMermaid(d), /set A:4940\n  set B:1000\n/);
+});
+
+test('a set whose id cannot be matched is refused', () => {
+  assert.throws(() => open('venn-beta\n  set "C#35;"["C sharp"]:20\n  set B:12'));
+});
+
+test('an overlap too thin to save does not accept text', () => {
+  const d = fromTemplate('two');
+  circle(d, 'B').x = circle(d, 'A').x + 215.5;
+  const sets = setsAt(d, { x: circle(d, 'A').x + 107.75, y: 280 });
+  assert.equal(sets.length, 1);
+  d.texts.push({ sets, label: 'x' });
+  assert.equal(strayTexts(d).length, 0);
+});
+
+test('empty texts are not saved', () => {
+  const d = fromTemplate('two');
+  d.texts.push({ sets: ['A'], label: '' }, { sets: ['A', 'B'], label: ' ' });
+  assert.doesNotMatch(toMermaid(d), /text|\[/);
+});
+
+test('an empty comment does not stop a save', () => {
+  for (const source of ['venn-beta\n  set A\n  %%\n  set B', 'venn-beta\n  set A %%\n  set B']) {
+    assert.equal(toMermaid(open(toMermaid(open(source)))), 'venn-beta\n  set A\n  set B');
+  }
+});
+
+test('an empty text without a region is not reported', () => {
+  const d = fromTemplate('two');
+  d.texts.push({ sets: ['A', 'B'], label: '' });
+  circle(d, 'B').x += 400;
+  assert.equal(strayTexts(d).length, 0);
+});
+
+test('style values that need quotes stay valid', () => {
+  const source = 'venn-beta\n  set A\n  style A font-family:"Inter.var", cursor:"text", fill:red';
+  assert.equal(toMermaid(open(source)), source);
+});
+
+test('styles go with a removed set, and new ids do not pick up old styles', () => {
+  const d = open('venn-beta\n  set A\n    text t1["x"]\n  set B\n  style B fill:#ff0000\n  style t1 color:#00ff00');
+  removeCircle(d, 'B');
+  d.texts = [{ sets: ['A'], label: 'new' }];
+  assert.doesNotMatch(toMermaid(d), /style/);
+});
+
+test('more sets than the editor supports are refused', () => {
+  const source = (n: number) => ['venn-beta', ...Array.from({ length: n }, (_, i) => `  set S${i}`)].join('\n');
+  assert.equal(open(source(8)).circles.length, 8);
+  assert.throws(() => open(source(9)));
 });
 
 test('special characters in labels and titles survive', () => {
@@ -131,4 +200,7 @@ test('the block at the cursor is found', () => {
   assert.deepEqual(findVennBlock(lines, 7), { from: 5, to: 8, prefix: '>   ', source: 'venn\n  set B' });
   for (const outside of [0, 10]) assert.equal(findVennBlock(lines, outside), undefined);
   assert.equal(findVennBlock(['```mermaid', 'venn-beta'], 1), undefined);
+  assert.equal(findVennBlock(['```mermaid\r', 'venn-beta\r', '  set A\r', '```\r'], 1)?.source, 'venn-beta\n  set A');
+  assert.deepEqual([0, 1, 3, 4, 10, 11].map((line) => isInCodeBlock(lines, { line, ch: lines[line]!.length })), [false, true, true, false, true, false]);
+  assert.equal(isInCodeBlock(lines, { line: 4, ch: 0 }), true);
 });
