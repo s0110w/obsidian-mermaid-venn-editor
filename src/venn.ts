@@ -111,12 +111,23 @@ export const contains = (c: Circle, p: Point) => Math.hypot(p.x - c.x, p.y - c.y
 
 /** The sets of the smallest region that contains the point. An overlap too thin to be a region does not count. */
 export function setsAt(d: Drawing, p: Point): string[] {
-  return innermost(d, regions(d).findLast((region) => region.circles.every((c) => contains(c, p)))?.sets ?? []);
+  const visible = regions(d);
+  const sets = visible.findLast((region) => region.circles.every((c) => contains(c, p)))?.sets ?? [];
+  return textRegion(d, sets, shownKeys(d, visible));
+}
+
+const shownKeys = (d: Drawing, visible = regions(d)) => new Set([...visible.map((r) => key(r.sets)), ...declaredKeys(d)]);
+
+/** Where a text in these sets goes: to the innermost circles, unless their overlap is too thin to be a region. */
+export function textRegion(d: Drawing, sets: string[], shown = shownKeys(d)): string[] {
+  const inner = innermost(d, sets);
+  return shown.has(key(inner)) ? inner : sets;
 }
 
 /** Call this before a change to the sets. Text in a nested circle then stays with that circle, not with its parent. */
 export function settleTexts(d: Drawing, sets: string[]): void {
-  for (const t of d.texts) if (t.sets.some((id) => sets.includes(id))) t.sets = innermost(d, t.sets);
+  const shown = shownKeys(d);
+  for (const t of d.texts) if (t.sets.some((id) => sets.includes(id))) t.sets = textRegion(d, t.sets, shown);
 }
 
 /** The roomiest point of a region. It avoids the other circles when there is enough room. */
@@ -145,8 +156,8 @@ export function spot(d: Drawing, region: Region): Point {
 
 /** Texts whose circles no longer overlap. Mermaid has no region to draw them in. */
 export function strayTexts(d: Drawing, visible = regions(d)): Text[] {
-  const keys = new Set([...visible.map((r) => key(r.sets)), ...declaredKeys(d)]);
-  return d.texts.filter((t) => !keys.has(key(t.sets)) && !keys.has(key(innermost(d, t.sets))));
+  const shown = shownKeys(d, visible);
+  return d.texts.filter((t) => t.label.trim() !== '' && !shown.has(key(textRegion(d, t.sets, shown))));
 }
 
 function declaredKeys(d: Drawing): string[] {
@@ -196,9 +207,10 @@ export function toMermaid(d: Drawing): string {
     visible.set(k, { sets, circles: d.circles.filter((c) => sets.includes(c.id)), area: 0 });
   }
 
+  const shown = new Set(visible.keys());
   const textsIn = Map.groupBy(
     d.texts.filter((t) => t.label.trim() !== ''),
-    (t) => key(declared.has(key(t.sets)) ? t.sets : innermost(d, t.sets)),
+    (t) => key(declared.has(key(t.sets)) ? t.sets : textRegion(d, t.sets, shown)),
   );
   const emitted = new Set<string>();
   for (const [k, region] of [...visible].sort(([, a], [, b]) => a.sets.length - b.sets.length)) {
@@ -282,7 +294,7 @@ function bodyNotes(body: string): string[] {
       const start = line.replace(/"[^"]*"|\[[^\]"]*\]/g, (text) => ' '.repeat(text.length)).indexOf('%%');
       return start < 0 ? [] : [line.slice(start).trim()];
     });
-  return [...directives, ...comments];
+  return [...directives, ...comments.filter((comment) => /[^%\s]/.test(comment))];
 }
 
 function fromMermaid(head: string, body: string, parsed: VennModel, drawn: Circle[]): Drawing {
@@ -370,6 +382,7 @@ export function addCircle(d: Drawing, at: Point, r = DEFAULT_RADIUS): Circle {
 
 /** Removes a circle. Its texts stay in the sets that remain, or in the circles around it. */
 export function removeCircle(d: Drawing, id: string): void {
+  settleTexts(d, [id]);
   const removed = d.circles.find((c) => c.id === id)!;
   d.circles = d.circles.filter((c) => c !== removed);
   const around = d.circles.filter((c) => encloses(c, removed)).map((c) => c.id);
@@ -377,7 +390,7 @@ export function removeCircle(d: Drawing, id: string): void {
     .map((t) => {
       if (!t.sets.includes(id)) return t;
       const rest = t.sets.filter((s) => s !== id);
-      return { ...t, sets: innermost(d, rest.length > 0 ? rest : around) };
+      return { ...t, sets: textRegion(d, rest.length > 0 ? rest : around) };
     })
     .filter((t) => t.sets.length > 0);
   for (const [k, style] of Object.entries(d.styles)) if (style.targets.includes(id)) delete d.styles[k];

@@ -43,10 +43,10 @@ export function findVennBlock(lines: string[], line: number): Block | undefined 
   return { from, to, prefix, source };
 }
 
-/** Whether text inserted at `line` would land inside a code block. */
-export function isInCodeBlock(lines: string[], line: number): boolean {
+/** Whether text inserted here would break a code block. Only the end of the closing fence line is safe. */
+export function isInCodeBlock(lines: string[], { line, ch }: { line: number; ch: number }): boolean {
   const fence = fenceAt(lines, line);
-  return fence !== undefined && line < fence.to;
+  return fence !== undefined && (line < fence.to || ch < lines[line]!.trimEnd().length);
 }
 
 /** Splits front matter, directives and comments from the diagram body. Undefined if this is not a Venn diagram. */

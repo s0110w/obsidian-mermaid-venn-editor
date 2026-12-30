@@ -1,7 +1,7 @@
 import { type App, Modal, Notice, sanitizeHTMLToDom, setIcon } from 'obsidian';
 import {
-  addCircle, CANVAS, type Circle, contains, type Drawing, fromTemplate, innermost, key, MAX_CIRCLES, type Pele, type Point,
-  type Region, regions, removeCircle, setsAt, settleTexts, spot, strayTexts, TEMPLATES, toMermaid,
+  addCircle, CANVAS, type Circle, contains, type Drawing, fromTemplate, key, MAX_CIRCLES, type Pele, type Point,
+  type Region, regions, removeCircle, setsAt, settleTexts, spot, strayTexts, TEMPLATES, textRegion, toMermaid,
 } from './venn.ts';
 
 type Tool = 'select' | 'circle' | 'text';
@@ -41,6 +41,8 @@ export class VennModal extends Modal {
   private tool: Tool = 'select';
   private selected: Selection = { kind: 'none' };
   private drag: Drag | undefined;
+  /** The pointer that drags. A touch captures its pointer by itself, so the capture alone does not tell fingers apart. */
+  private pointer: number | undefined;
   private undoStack: Drawing[] = [];
   private redoStack: Drawing[] = [];
   private savedSource: string;
@@ -76,8 +78,8 @@ export class VennModal extends Modal {
     this.hint = canvas.createDiv({ cls: 'venn-hint', attr: { role: 'status' } });
     this.svg.addEventListener('pointerdown', (e) => this.onDown(e));
     this.svg.addEventListener('pointermove', (e) => this.onMove(e));
-    this.svg.addEventListener('pointerup', (e) => this.svg.hasPointerCapture(e.pointerId) && this.onUp());
-    this.svg.addEventListener('pointercancel', (e) => this.svg.hasPointerCapture(e.pointerId) && this.cancelDrag());
+    this.svg.addEventListener('pointerup', (e) => e.pointerId === this.pointer && this.onUp());
+    this.svg.addEventListener('pointercancel', (e) => e.pointerId === this.pointer && this.cancelDrag());
     this.svg.addEventListener('dblclick', () => this.focusField());
 
     const side = root.createDiv('venn-side');
@@ -153,7 +155,7 @@ export class VennModal extends Modal {
   private redo = () => this.travel(this.redoStack, this.undoStack);
 
   private travel(from: Drawing[], to: Drawing[]): false {
-    const target = this.drag ? undefined : from.pop();
+    const target = this.drag || this.composing ? undefined : from.pop();
     if (target) {
       to.push(this.drawing);
       this.drawing = target;
@@ -216,13 +218,16 @@ export class VennModal extends Modal {
     } else {
       this.selected = { kind: 'none' };
     }
-    if (this.drag) this.svg.setPointerCapture(e.pointerId);
+    if (this.drag) {
+      this.pointer = e.pointerId;
+      this.svg.setPointerCapture(e.pointerId);
+    }
     this.refresh();
   }
 
   private onMove(e: PointerEvent): void {
     const drag = this.drag;
-    if (!drag || !this.svg.hasPointerCapture(e.pointerId)) return;
+    if (!drag || e.pointerId !== this.pointer) return;
     const p = this.point(e);
     const clamped = { x: Math.min(CANVAS.width, Math.max(0, p.x)), y: Math.min(CANVAS.height, Math.max(0, p.y)) };
     if (drag.kind === 'draw') {
@@ -327,7 +332,7 @@ export class VennModal extends Modal {
   private addText(sets: string[]): void {
     this.change(() => {
       settleTexts(this.drawing, sets);
-      this.drawing.texts.push({ sets: innermost(this.drawing, sets), label: 'Text' });
+      this.drawing.texts.push({ sets: textRegion(this.drawing, sets), label: 'Text' });
       this.selected = { kind: 'text', index: this.drawing.texts.length - 1 };
       this.tool = 'select';
     });
@@ -435,7 +440,7 @@ export class VennModal extends Modal {
     }
 
     const stray = strayTexts(drawing, visible);
-    const indexed = drawing.texts.map((text, index) => ({ text, index, region: key(innermost(drawing, text.sets)) }));
+    const indexed = drawing.texts.map((text, index) => ({ text, index, region: key(textRegion(drawing, text.sets)) }));
     const drawLines = (at: Point, lines: { content: string; index?: number; stray?: boolean }[]) =>
       lines.forEach((line, row) => {
         const held = drag?.kind === 'text' && drag.moved && drag.index === line.index;
@@ -496,7 +501,7 @@ export class VennModal extends Modal {
 
     const options: { name: string; value: Selection }[] = [
       { name: 'Nothing', value: { kind: 'none' } },
-      ...visible.map(({ sets }): { name: string; value: Selection } => ({
+      ...visible.filter(({ sets }) => key(textRegion(drawing, sets)) === key(sets)).map(({ sets }): { name: string; value: Selection } => ({
         name: this.name(sets),
         value: sets.length === 1 ? { kind: 'circle', id: sets[0]! } : { kind: 'overlap', sets },
       })),
@@ -521,7 +526,7 @@ export class VennModal extends Modal {
     }
     if (selection.kind === 'circle' || selection.kind === 'overlap') {
       const sets = selection.kind === 'circle' ? [selection.id] : selection.sets;
-      const covering = visible.findLast((r) => this.fill(r.sets) && key(innermost(drawing, r.sets)) === key(sets));
+      const covering = visible.findLast((r) => this.fill(r.sets) && key(textRegion(drawing, r.sets)) === key(sets));
       this.colorField(covering?.sets ?? sets);
       panel.createEl('button', { text: 'Add text here' }).addEventListener('click', () => this.addText(sets));
     }

@@ -124,6 +124,32 @@ test('empty texts are not saved', () => {
   assert.doesNotMatch(toMermaid(d), /text|\[/);
 });
 
+test('an empty comment does not stop a save', () => {
+  for (const source of ['venn-beta\n  set A\n  %%\n  set B', 'venn-beta\n  set A %%\n  set B']) {
+    assert.equal(toMermaid(open(toMermaid(open(source)))), 'venn-beta\n  set A\n  set B');
+  }
+});
+
+test('an empty text without a region is not reported', () => {
+  const d = fromTemplate('two');
+  d.texts.push({ sets: ['A', 'B'], label: '' });
+  circle(d, 'B').x += 400;
+  assert.equal(strayTexts(d).length, 0);
+});
+
+test('text in a nested circle is saved when a thin overlap hides its region', () => {
+  const d = fromTemplate('two');
+  d.circles = ([['A', 204, 280, 200], ['B', 400, 280, 60], ['C', 596, 280, 200], ['D', 400, 328, 20]] as const).map(
+    ([id, x, y, r]) => ({ id, x, y, r }),
+  );
+  d.texts.push({ sets: setsAt(d, { x: 400, y: 318 }), label: 'keep' });
+  assert.match(toMermaid(d), /keep/);
+  circle(d, 'D').y = 310;
+  assert.ok(toMermaid(d).includes('keep') || strayTexts(d).length === 1);
+  settleTexts(d, ['D']);
+  assert.ok(toMermaid(d).includes('keep') || strayTexts(d).length === 1);
+});
+
 test('style values that need quotes stay valid', () => {
   const source = 'venn-beta\n  set A\n  style A font-family:"Inter.var", cursor:"text", fill:red';
   assert.equal(toMermaid(open(source)), source);
@@ -282,5 +308,6 @@ test('the block at the cursor is found', () => {
   for (const outside of [0, 10]) assert.equal(findVennBlock(lines, outside), undefined);
   assert.equal(findVennBlock(['```mermaid', 'venn-beta'], 1), undefined);
   assert.equal(findVennBlock(['```mermaid\r', 'venn-beta\r', '  set A\r', '```\r'], 1)?.source, 'venn-beta\n  set A');
-  assert.deepEqual([0, 1, 3, 4, 10, 11].map((line) => isInCodeBlock(lines, line)), [false, true, true, false, true, false]);
+  assert.deepEqual([0, 1, 3, 4, 10, 11].map((line) => isInCodeBlock(lines, { line, ch: lines[line]!.length })), [false, true, true, false, true, false]);
+  assert.equal(isInCodeBlock(lines, { line: 4, ch: 0 }), true);
 });
