@@ -145,6 +145,32 @@ export async function check({ send, run, until, EXISTING }) {
   await closed();
   ok('a Reading view save reaches the file', (await run(`return await app.vault.adapter.read('Existing.md')`)).includes('["Solo"]'));
 
+  const quoted = (lines) => lines.map((line) => `> ${line}\n`).join('');
+  const twin = quoted(['```mermaid', 'venn-beta', '  set A["Twin"]:20', '  set B:12', '  union A,B:3', '```']);
+  const above = 'intro\n\n' + quoted(['[!note] Callout', '```mermaid', 'flowchart LR', '  A --> B', '```']) + twin;
+  const below = '\nafter\n';
+  await run(`await app.vault.create('Callout.md', ${JSON.stringify(above + twin + below)})`);
+  for (const [mode, root, x] of [['preview', '.markdown-reading-view', 80], ['source', '.cm-callout', 720]]) {
+    await show('Callout.md', mode);
+    const buttons = `document.querySelectorAll('${root} .venn-edit-button')`;
+    const isOffered = await until(`${buttons}.length === 2 && document.querySelectorAll('${root} .pele-venn').length === 2`);
+    ok(`each Venn diagram in a callout has a button (${mode})`, isOffered);
+    if (!isOffered) continue;
+    const at = await run(`${buttons}[1].scrollIntoView({ block: 'center' }); await sleep(300); const r = ${buttons}[1].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]`);
+    await mouse('mousePressed', at);
+    await mouse('mouseReleased', at);
+    ok(`the button in a callout opens the diagram (${mode})`, await opened());
+    await press('c');
+    await click(x, 80);
+    await type(`From ${mode}`);
+    await press('Enter', MOD);
+    await closed();
+    const text = await (mode === 'source' ? note() : run(`return await app.vault.adapter.read('Callout.md')`));
+    const block = text.slice(above.length, -below.length);
+    const isIntact = text === above + block + below && /^(> .*\n)+$/.test(block);
+    ok(`a save in a callout changes only that diagram (${mode})`, isIntact && block.includes(`["From ${mode}"]`), text);
+  }
+
   console.log(failures ? `${failures} failed` : 'All checks passed');
   return failures;
 }
