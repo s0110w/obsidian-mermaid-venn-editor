@@ -25,6 +25,10 @@ venn-beta
 
 Obsidian draws the block without the plugin.
 
+## Playground
+
+Try the editor in your browser at [s0110w.github.io/obsidian-mermaid-venn-editor](https://s0110w.github.io/obsidian-mermaid-venn-editor/). It runs the same canvas editor and Pele renderer as the plugin. You can edit the Mermaid code, copy the Mermaid or SVG output, and share diagrams through the URL hash.
+
 ## Open the editor
 
 - To insert a diagram, run **Insert or edit Venn diagram** from the command palette, the ribbon, or the editor context menu.
@@ -78,6 +82,7 @@ npm run build
 | Command | What it does |
 | --- | --- |
 | `npm test` | Tests the conversion with the Pele engine that Obsidian uses. Obsidian does not start. |
+| `npm run build:playground` | Builds the standalone web playground into `dist/playground/`. |
 | `npm run sandbox` | Opens the plugin in your installed Obsidian, with a separate profile and a sample vault. Your own vaults are not touched. |
 | `npm run test:obsidian` | Starts a clean sandbox, drives the editor with mouse and keyboard events, and quits. |
 

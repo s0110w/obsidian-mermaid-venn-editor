@@ -1,8 +1,18 @@
-import { type App, Modal, Notice, sanitizeHTMLToDom, setIcon } from 'obsidian';
 import {
-  addCircle, CANVAS, type Circle, type Drawing, fromTemplate, key, MAX_CIRCLES, type Pele, type Point, type Region,
+  addCircle, CANVAS, type Circle, type Drawing, fromTemplate, isLocal, key, MAX_CIRCLES, type Pele, type Point, type Region,
   regions, removeCircle, setsAt, spot, strayTexts, TEMPLATES, toMermaid,
 } from './venn.ts';
+
+export type IconName = 'mouse-pointer-2' | 'circle' | 'type' | 'undo-2' | 'redo-2' | 'trash-2';
+
+export interface EditorHost {
+  notify(message: string): void;
+  setIcon(el: HTMLElement, name: IconName): void;
+  renderSvg(svg: string): Node;
+  previewTitle?: string;
+  showCode?: boolean;
+  onChange?: (source: string) => void;
+}
 
 type Tool = 'select' | 'circle' | 'text';
 
@@ -18,7 +28,7 @@ type Drag =
   | { kind: 'resize'; id: string; grab: number; moved: boolean }
   | { kind: 'text'; index: number; at: Point; start: Point; moved: boolean };
 
-const TOOLS: Record<Tool, { icon: string; name: string; shortcut: string; hint: string }> = {
+const TOOLS: Record<Tool, { icon: IconName; name: string; shortcut: string; hint: string }> = {
   select: { icon: 'mouse-pointer-2', name: 'Select', shortcut: 'v', hint: 'Drag a circle to move it. Drag its handle to resize it. Click an overlap to select it.' },
   circle: { icon: 'circle', name: 'Circle', shortcut: 'c', hint: 'Click or drag on the canvas to add a set.' },
   text: { icon: 'type', name: 'Text', shortcut: 't', hint: 'Click a set or an overlap to add text to it.' },
@@ -29,14 +39,51 @@ const TEMPLATE_NAMES: Record<keyof typeof TEMPLATES, string> = { two: '2 sets', 
 const DRAG_THRESHOLD = 4;
 const MIN_RADIUS = 20;
 const LINE = 22;
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 let clipId = 0;
 
-export class VennModal extends Modal {
+interface ElOpts {
+  cls?: string;
+  text?: string;
+  attr?: Record<string, string | number>;
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(
+  parent: Element,
+  tag: K,
+  opts: ElOpts = {},
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (opts.cls) node.setAttribute('class', opts.cls);
+  if (opts.text !== undefined) node.textContent = opts.text;
+  if (opts.attr) {
+    for (const [k, v] of Object.entries(opts.attr)) node.setAttribute(k, String(v));
+  }
+  parent.append(node);
+  return node;
+}
+
+function svgEl<K extends keyof SVGElementTagNameMap>(
+  parent: Element,
+  tag: K,
+  opts: Omit<ElOpts, 'text'> = {},
+): SVGElementTagNameMap[K] {
+  const node = document.createElementNS(SVG_NS, tag);
+  if (opts.cls) node.setAttribute('class', opts.cls);
+  if (opts.attr) {
+    for (const [k, v] of Object.entries(opts.attr)) node.setAttribute(k, String(v));
+  }
+  parent.append(node);
+  return node;
+}
+
+export class VennEditor {
+  readonly root: HTMLDivElement;
+
   private drawing: Drawing;
   private readonly pele: Pele;
-  private readonly isNew: boolean;
-  private readonly save: (source: string) => Promise<void>;
+  private readonly host: EditorHost;
 
   private tool: Tool = 'select';
   private selected: Selection = { kind: 'none' };
@@ -45,124 +92,104 @@ export class VennModal extends Modal {
   private pointer: number | undefined;
   private undoStack: Drawing[] = [];
   private redoStack: Drawing[] = [];
-  private savedSource: string;
-  private warnedSource: string | undefined;
   private composing = false;
 
-  private svg!: SVGSVGElement;
-  private toolbar!: HTMLElement;
-  private hint!: HTMLElement;
-  private panel!: HTMLElement;
-  private preview!: HTMLElement;
-  private code!: HTMLElement;
+  private readonly svg: SVGSVGElement;
+  private readonly toolbar: HTMLDivElement;
+  private readonly hint: HTMLDivElement;
+  private readonly panel: HTMLDivElement;
+  private readonly preview: HTMLDivElement;
+  private readonly code: HTMLElement | undefined;
 
-  constructor(app: App, pele: Pele, drawing: Drawing, isNew: boolean, save: (source: string) => Promise<void>) {
-    super(app);
+  constructor(container: HTMLElement, pele: Pele, drawing: Drawing, host: EditorHost) {
     this.pele = pele;
     this.drawing = drawing;
-    this.isNew = isNew;
-    this.save = save;
-    this.savedSource = toMermaid(drawing);
-  }
+    this.host = host;
 
-  override onOpen(): void {
-    this.modalEl.addClass('venn-editor-modal');
-    this.setTitle(this.isNew ? 'Insert Venn diagram' : 'Edit Venn diagram');
-    const root = this.contentEl.createDiv('venn-editor');
-    this.toolbar = root.createDiv({ cls: 'venn-toolbar', attr: { role: 'toolbar', 'aria-label': 'Venn diagram tools' } });
-
-    const canvas = root.createDiv('venn-canvas');
-    this.svg = canvas.createSvg('svg', {
-      attr: { viewBox: `0 0 ${CANVAS.width} ${CANVAS.height}`, tabindex: '0', role: 'group', 'aria-label': 'Venn diagram canvas' },
+    this.root = el(container, 'div', { cls: 'venn-editor' });
+    this.toolbar = el(this.root, 'div', {
+      cls: 'venn-toolbar',
+      attr: { role: 'toolbar', 'aria-label': 'Venn diagram tools' },
     });
-    this.hint = canvas.createDiv({ cls: 'venn-hint', attr: { role: 'status' } });
+
+    const canvas = el(this.root, 'div', { cls: 'venn-canvas' });
+    this.svg = svgEl(canvas, 'svg', {
+      attr: {
+        viewBox: `0 0 ${CANVAS.width} ${CANVAS.height}`,
+        tabindex: '0',
+        role: 'group',
+        'aria-label': 'Venn diagram canvas',
+      },
+    });
+    this.hint = el(canvas, 'div', { cls: 'venn-hint', attr: { role: 'status' } });
     this.svg.addEventListener('pointerdown', (e) => this.onDown(e));
     this.svg.addEventListener('pointermove', (e) => this.onMove(e));
     this.svg.addEventListener('pointerup', (e) => e.pointerId === this.pointer && this.onUp());
     this.svg.addEventListener('pointercancel', (e) => e.pointerId === this.pointer && this.cancelDrag());
     this.svg.addEventListener('dblclick', () => this.focusField());
+    this.svg.addEventListener('keydown', (e) => this.onKey(e));
 
-    const side = root.createDiv('venn-side');
-    this.panel = side.createDiv('venn-panel');
-    side.createEl('h4', { text: 'Result in the note' });
-    this.preview = side.createDiv('venn-preview mermaid');
-    const details = side.createEl('details');
-    details.createEl('summary', { text: 'Mermaid code' });
-    this.code = details.createEl('pre').createEl('code');
+    const side = el(this.root, 'div', { cls: 'venn-side' });
+    this.panel = el(side, 'div', { cls: 'venn-panel' });
+    el(side, 'h4', { text: host.previewTitle ?? 'Result in the note' });
+    this.preview = el(side, 'div', { cls: 'venn-preview mermaid' });
+    if (host.showCode !== false) {
+      const details = el(side, 'details');
+      el(details, 'summary', { text: 'Mermaid code' });
+      this.code = el(el(details, 'pre'), 'code');
+    }
 
-    const footer = root.createDiv('venn-footer');
-    footer.createEl('button', { text: 'Cancel' }).addEventListener('click', () => this.close());
-    footer
-      .createEl('button', { text: this.isNew ? 'Insert' : 'Save', cls: 'mod-cta' })
-      .addEventListener('click', () => void this.submit());
-
-    this.scope.register(['Mod'], 'z', () => this.undo());
-    this.scope.register(['Mod', 'Shift'], 'z', () => this.redo());
-    this.scope.register(['Mod'], 'Enter', () => void this.submit());
-    this.modalEl.addEventListener('keydown', (e) => this.onKey(e));
-    this.modalEl.addEventListener('compositionstart', () => (this.composing = true));
-    this.modalEl.addEventListener('compositionend', () => (this.composing = false));
+    this.root.addEventListener('compositionstart', () => (this.composing = true));
+    this.root.addEventListener('compositionend', () => (this.composing = false));
 
     this.refresh();
   }
 
-  override open(): void {
-    super.open();
+  focus(): void {
     this.svg.focus();
   }
 
-  override close(): void {
-    if (this.composing) return;
-    const source = toMermaid(this.drawing);
-    if (source !== this.savedSource && source !== this.warnedSource) {
-      this.warnedSource = source;
-      new Notice('You have unsaved changes. Close again to discard them.');
-      return;
-    }
-    super.close();
+  undo(): boolean {
+    return this.travel(this.undoStack, this.redoStack);
   }
 
-  override onClose(): void {
-    this.contentEl.empty();
+  redo(): boolean {
+    return this.travel(this.redoStack, this.undoStack);
   }
 
-  private async submit(): Promise<void> {
-    if (this.composing) return;
-    if (strayTexts(this.drawing).length > 0) {
-      new Notice('Some text is outside every region. Drag the red text into a region, or delete it.');
-      return;
-    }
-    const source = toMermaid(this.drawing);
-    try {
-      this.pele.parse(source);
-      await this.save(source);
-    } catch (error) {
-      new Notice(`The diagram was not saved. ${error instanceof Error ? error.message : String(error)}`);
-      return;
-    }
-    this.savedSource = source;
-    this.close();
+  source(): string {
+    return toMermaid(this.drawing);
   }
 
-  // #region History
+  hasStrayTexts(): boolean {
+    return strayTexts(this.drawing).length > 0;
+  }
+
+  isComposing(): boolean {
+    return this.composing;
+  }
+
+  load(drawing: Drawing): void {
+    if (this.drag) this.cancelDrag();
+    this.change(() => {
+      this.drawing = drawing;
+      this.selected = { kind: 'none' };
+    });
+  }
 
   private checkpoint(): void {
     this.undoStack.push(structuredClone(this.drawing));
     this.redoStack = [];
   }
 
-  private undo = () => this.travel(this.undoStack, this.redoStack);
-  private redo = () => this.travel(this.redoStack, this.undoStack);
-
-  private travel(from: Drawing[], to: Drawing[]): false {
+  private travel(from: Drawing[], to: Drawing[]): boolean {
     const target = this.drag || this.composing ? undefined : from.pop();
-    if (target) {
-      to.push(this.drawing);
-      this.drawing = target;
-      this.selected = { kind: 'none' };
-      this.refresh();
-    }
-    return false;
+    if (!target) return false;
+    to.push(this.drawing);
+    this.drawing = target;
+    this.selected = { kind: 'none' };
+    this.refresh();
+    return true;
   }
 
   private change(edit: () => void): void {
@@ -170,9 +197,6 @@ export class VennModal extends Modal {
     edit();
     this.refresh();
   }
-
-  // #endregion
-  // #region Pointer and keyboard
 
   private point(e: PointerEvent): Point {
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(this.svg.getScreenCTM()!.inverse());
@@ -192,7 +216,7 @@ export class VennModal extends Modal {
     e.preventDefault();
 
     if (this.tool === 'text') {
-      if (sets.length === 0) new Notice('Click inside a set.');
+      if (sets.length === 0) this.host.notify('Click inside a set.');
       else this.addText(sets);
       return;
     }
@@ -273,7 +297,7 @@ export class VennModal extends Modal {
     if (drag.kind === 'text' && drag.moved) {
       const sets = setsAt(this.drawing, drag.at);
       if (sets.length > 0) this.change(() => (this.drawing.texts[drag.index]!.sets = sets));
-      else new Notice('Text must be inside a set.');
+      else this.host.notify('Text must be inside a set.');
     }
     this.refresh();
   }
@@ -303,9 +327,6 @@ export class VennModal extends Modal {
     e.preventDefault();
   }
 
-  // #endregion
-  // #region Edits
-
   private setTool(tool: Tool): void {
     this.tool = tool;
     this.refresh();
@@ -313,7 +334,7 @@ export class VennModal extends Modal {
 
   private hasRoom(): boolean {
     if (this.drawing.circles.length < MAX_CIRCLES) return true;
-    new Notice(`A diagram can have up to ${MAX_CIRCLES} sets.`);
+    this.host.notify(`A diagram can have up to ${MAX_CIRCLES} sets.`);
     return false;
   }
 
@@ -341,9 +362,6 @@ export class VennModal extends Modal {
     this.panel.querySelector<HTMLInputElement>('.venn-label-field')?.select();
   }
 
-  // #endregion
-  // #region Rendering
-
   private refresh(): void {
     const visible = regions(this.drawing);
     const selection = this.selected;
@@ -356,9 +374,12 @@ export class VennModal extends Modal {
     this.renderResult();
   }
 
-  private button(icon: string, label: string, onClick: () => void, state: { pressed?: boolean; disabled?: boolean } = {}): void {
-    const button = this.toolbar.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': label } });
-    setIcon(button, icon);
+  private button(icon: IconName, label: string, onClick: () => void, state: { pressed?: boolean; disabled?: boolean } = {}): void {
+    const button = el(this.toolbar, 'button', {
+      cls: 'clickable-icon',
+      attr: { type: 'button', 'aria-label': label },
+    });
+    this.host.setIcon(button, icon);
     if (state.pressed !== undefined) button.setAttribute('aria-pressed', String(state.pressed));
     button.disabled = state.disabled ?? false;
     button.addEventListener('click', () => {
@@ -368,19 +389,19 @@ export class VennModal extends Modal {
   }
 
   private renderToolbar(): void {
-    this.toolbar.empty();
+    this.toolbar.replaceChildren();
     for (const [tool, { icon, name, shortcut }] of Object.entries(TOOLS) as [Tool, (typeof TOOLS)[Tool]][]) {
       this.button(icon, `${name} (${shortcut.toUpperCase()})`, () => this.setTool(tool), { pressed: this.tool === tool });
     }
-    this.toolbar.createDiv('venn-divider');
-    this.button('undo-2', 'Undo', this.undo, { disabled: this.undoStack.length === 0 });
-    this.button('redo-2', 'Redo', this.redo, { disabled: this.redoStack.length === 0 });
+    el(this.toolbar, 'div', { cls: 'venn-divider' });
+    this.button('undo-2', 'Undo', () => this.undo(), { disabled: this.undoStack.length === 0 });
+    this.button('redo-2', 'Redo', () => this.redo(), { disabled: this.redoStack.length === 0 });
     const deletable = this.selected.kind === 'circle' || this.selected.kind === 'text';
     this.button('trash-2', 'Delete', () => this.deleteSelection(), { disabled: !deletable });
-    this.toolbar.createDiv('venn-divider');
-    this.toolbar.createSpan({ text: 'Start from', cls: 'venn-muted' });
+    el(this.toolbar, 'div', { cls: 'venn-divider' });
+    el(this.toolbar, 'span', { text: 'Start from', cls: 'venn-muted' });
     for (const name of Object.keys(TEMPLATES) as (keyof typeof TEMPLATES)[]) {
-      this.toolbar.createEl('button', { text: TEMPLATE_NAMES[name] }).addEventListener('click', () => {
+      el(this.toolbar, 'button', { text: TEMPLATE_NAMES[name], attr: { type: 'button' } }).addEventListener('click', () => {
         this.change(() => {
           this.drawing = { ...fromTemplate(name), head: this.drawing.head, title: this.drawing.title };
           this.selected = { kind: 'none' };
@@ -391,25 +412,28 @@ export class VennModal extends Modal {
   }
 
   private fill(sets: string[]): string | undefined {
-    return this.drawing.styles[key(sets)]?.props['fill'];
+    const fill = this.drawing.styles[key(sets)]?.props['fill'];
+    return fill && (fill === 'none' || CSS.supports('color', fill)) && isLocal(fill) ? fill : undefined;
   }
 
   private renderCanvas(visible: Region[]): void {
     const { svg, drawing, selected: selection, drag } = this;
     svg.replaceChildren();
     svg.setAttribute('data-tool', this.tool);
-    this.hint.setText(TOOLS[this.tool].hint);
+    this.hint.textContent = TOOLS[this.tool].hint;
 
-    const defs = svg.createSvg('defs');
+    const defs = svgEl(svg, 'defs');
     const clips = new Map<string, string>();
     drawing.circles.forEach((c, i) => {
       const id = `venn-clip-${++clipId}`;
       clips.set(c.id, id);
       const circle = { cx: c.x, cy: c.y, r: c.r };
-      defs.createSvg('clipPath', { attr: { id } }).createSvg('circle', { attr: circle });
-      const shape = svg.createSvg('circle', { cls: 'venn-circle', attr: circle });
-      shape.style.setProperty('--venn-color', this.fill([c.id]) ?? `var(--mermaid-color-${i + 1})`);
-      shape.toggleClass('is-selected', selection.kind === 'circle' && selection.id === c.id);
+      svgEl(svgEl(defs, 'clipPath', { attr: { id } }), 'circle', { attr: circle });
+      const shape = svgEl(svg, 'circle', { cls: 'venn-circle', attr: circle });
+      const fill = this.fill([c.id]);
+      if (fill === 'none') shape.style.fill = fill;
+      shape.style.setProperty('--venn-color', fill && fill !== 'none' ? fill : `var(--mermaid-color-${i + 1})`);
+      shape.classList.toggle('is-selected', selection.kind === 'circle' && selection.id === c.id);
     });
 
     const target = drag?.kind === 'text' && drag.moved ? key(setsAt(drawing, drag.at)) : undefined;
@@ -420,8 +444,8 @@ export class VennModal extends Modal {
       const layers = [...(fill ? [{ cls: 'venn-overlap', fill }] : []), ...(selected || target === k ? [{ cls: 'venn-highlight', fill: '' }] : [])];
       for (const layer of layers) {
         let parent: SVGElement = svg;
-        for (const id of region.sets) parent = parent.createSvg('g', { attr: { 'clip-path': `url(#${clips.get(id)})` } });
-        const rect = parent.createSvg('rect', { cls: layer.cls, attr: { ...CANVAS } });
+        for (const id of region.sets) parent = svgEl(parent, 'g', { attr: { 'clip-path': `url(#${clips.get(id)})` } });
+        const rect = svgEl(parent, 'rect', { cls: layer.cls, attr: { ...CANVAS } });
         if (layer.fill) rect.style.fill = layer.fill;
       }
     }
@@ -432,12 +456,15 @@ export class VennModal extends Modal {
       lines.forEach((line, row) => {
         const held = drag?.kind === 'text' && drag.moved && drag.index === line.index;
         const y = at.y + (row - (lines.length - 1) / 2) * LINE;
-        const text = svg.createSvg('text', { cls: 'venn-text', attr: { x: held ? drag.at.x : at.x, y: held ? drag.at.y : y } });
+        const text = svgEl(svg, 'text', { cls: 'venn-text', attr: { x: held ? drag.at.x : at.x, y: held ? drag.at.y : y } });
         text.textContent = line.content || '\u00a0';
-        if (line.index === undefined) return text.addClass('venn-set-label');
+        if (line.index === undefined) {
+          text.classList.add('venn-set-label');
+          return;
+        }
         text.setAttribute('data-text', String(line.index));
-        text.toggleClass('is-stray', line.stray ?? false);
-        text.toggleClass('is-selected', selection.kind === 'text' && selection.index === line.index);
+        text.classList.toggle('is-stray', line.stray ?? false);
+        text.classList.toggle('is-selected', selection.kind === 'text' && selection.index === line.index);
       });
 
     for (const region of visible) {
@@ -468,12 +495,12 @@ export class VennModal extends Modal {
       const r = 9;
       const cx = Math.min(CANVAS.width - r, c.x + c.r * Math.SQRT1_2);
       const cy = Math.min(CANVAS.height - r, c.y + c.r * Math.SQRT1_2);
-      svg.createSvg('circle', { cls: 'venn-handle', attr: { cx, cy, r } });
+      svgEl(svg, 'circle', { cls: 'venn-handle', attr: { cx, cy, r } });
     }
     if (drag?.kind === 'draw') {
       const { start, end } = drag;
       const r = Math.max(Math.abs(end.x - start.x), Math.abs(end.y - start.y)) / 2;
-      svg.createSvg('circle', { cls: 'venn-draft', attr: { cx: (start.x + end.x) / 2, cy: (start.y + end.y) / 2, r } });
+      svgEl(svg, 'circle', { cls: 'venn-draft', attr: { cx: (start.x + end.x) / 2, cy: (start.y + end.y) / 2, r } });
     }
   }
 
@@ -483,7 +510,7 @@ export class VennModal extends Modal {
 
   private renderPanel(visible: Region[]): void {
     const { panel, drawing, selected: selection } = this;
-    panel.empty();
+    panel.replaceChildren();
     this.field('Title', drawing.title, (value) => (drawing.title = value));
 
     const options: { name: string; value: Selection }[] = [
@@ -494,9 +521,10 @@ export class VennModal extends Modal {
       })),
       ...drawing.texts.map((t, index) => ({ name: `Text: ${t.label}`, value: { kind: 'text' as const, index } })),
     ];
-    const select = panel.createEl('label', { text: 'Selected' }).createEl('select', { cls: 'dropdown' });
+    const select = el(el(panel, 'label', { text: 'Selected' }), 'select', { cls: 'dropdown' });
     options.forEach(({ name, value }, i) => {
-      select.createEl('option', { text: name, value: String(i) }).selected = JSON.stringify(value) === JSON.stringify(selection);
+      const option = el(select, 'option', { text: name, attr: { value: String(i) } });
+      option.selected = JSON.stringify(value) === JSON.stringify(selection);
     });
     select.addEventListener('change', () => {
       this.selected = options[Number(select.value)]!.value;
@@ -514,13 +542,14 @@ export class VennModal extends Modal {
     if (selection.kind === 'circle' || selection.kind === 'overlap') {
       const sets = selection.kind === 'circle' ? [selection.id] : selection.sets;
       this.colorField(sets);
-      panel.createEl('button', { text: 'Add text here' }).addEventListener('click', () => this.addText(sets));
+      el(panel, 'button', { text: 'Add text here', attr: { type: 'button' } }).addEventListener('click', () => this.addText(sets));
     }
   }
 
   private field(name: string, value: string, set: (value: string) => void, isLabel = false): void {
-    const input = this.panel.createEl('label', { text: name }).createEl('input', { type: 'text', value });
-    if (isLabel) input.addClass('venn-label-field');
+    const input = el(el(this.panel, 'label', { text: name }), 'input', { attr: { type: 'text' } });
+    input.value = value;
+    if (isLabel) input.classList.add('venn-label-field');
     let edited = false;
     input.addEventListener('input', () => {
       if (!edited) this.checkpoint();
@@ -542,28 +571,28 @@ export class VennModal extends Modal {
   private colorField(sets: string[]): void {
     const k = key(sets);
     const current = this.fill(sets);
-    const row = this.panel.createEl('label', { text: 'Color' }).createDiv('venn-color');
-    const input = row.createEl('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(current ?? '') ? current! : '#4c78a8' });
+    const row = el(el(this.panel, 'label', { text: 'Color' }), 'div', { cls: 'venn-color' });
+    const input = el(row, 'input', { attr: { type: 'color' } });
+    input.value = /^#[0-9a-f]{6}$/i.test(current ?? '') ? current! : '#4c78a8';
     input.addEventListener('change', () =>
       this.change(() => {
         (this.drawing.styles[k] ??= { targets: sets, props: {} }).props['fill'] = input.value;
       }),
     );
     if (!current) return;
-    row.createEl('button', { text: 'Reset' }).addEventListener('click', () =>
+    el(row, 'button', { text: 'Reset', attr: { type: 'button' } }).addEventListener('click', () =>
       this.change(() => delete this.drawing.styles[k]!.props['fill']),
     );
   }
 
   private renderResult(): void {
     const source = toMermaid(this.drawing);
-    this.code.setText(source);
+    if (this.code) this.code.textContent = source;
     try {
-      this.preview.replaceChildren(sanitizeHTMLToDom(this.pele.render(source).svg));
+      this.preview.replaceChildren(this.host.renderSvg(this.pele.render(source).svg));
     } catch (error) {
-      this.preview.setText(error instanceof Error ? error.message : String(error));
+      this.preview.textContent = error instanceof Error ? error.message : String(error);
     }
+    this.host.onChange?.(source);
   }
-
-  // #endregion
 }

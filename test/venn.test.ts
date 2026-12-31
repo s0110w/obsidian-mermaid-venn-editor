@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as pele from 'pele';
 import { findVennBlock, isInCodeBlock } from '../src/block.ts';
 import {
-  addCircle, commonArea, fromTemplate, openMermaid, regions, removeCircle, setsAt, strayTexts, toMermaid,
+  addCircle, commonArea, fromTemplate, isLocal, openMermaid, regions, removeCircle, setsAt, strayTexts, toMermaid,
 } from '../src/venn.ts';
 
 const open = (source: string) => openMermaid(source, pele);
@@ -203,4 +203,9 @@ test('the block at the cursor is found', () => {
   assert.equal(findVennBlock(['```mermaid\r', 'venn-beta\r', '  set A\r', '```\r'], 1)?.source, 'venn-beta\n  set A');
   assert.deepEqual([0, 1, 3, 4, 10, 11].map((line) => isInCodeBlock(lines, { line, ch: lines[line]!.length })), [false, true, true, false, true, false]);
   assert.equal(isInCodeBlock(lines, { line: 4, ch: 0 }), true);
+});
+
+test('a color that contacts another server is not local', () => {
+  for (const value of ['url(https://x.test/a)', 'var(--x, URL(//x.test))', '\\75rl(https://x.test)']) assert.equal(isLocal(value), false);
+  for (const value of ['#ffd166', 'rgb(1, 2, 3)', 'none']) assert.equal(isLocal(value), true);
 });
