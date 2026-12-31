@@ -1,7 +1,7 @@
 import { type App, Modal, Notice, sanitizeHTMLToDom, setIcon } from 'obsidian';
 import {
   addCircle, CANVAS, type Circle, contains, type Drawing, fromTemplate, key, MAX_CIRCLES, type Pele, type Point,
-  type Region, regions, removeCircle, setsAt, settleTexts, spot, strayTexts, TEMPLATES, textRegion, toMermaid,
+  type Region, regions, removeCircle, setsAt, settleTexts, shownKeys, spot, strayTexts, TEMPLATES, textRegion, toMermaid,
 } from './venn.ts';
 
 type Tool = 'select' | 'circle' | 'text';
@@ -440,7 +440,8 @@ export class VennModal extends Modal {
     }
 
     const stray = strayTexts(drawing, visible);
-    const indexed = drawing.texts.map((text, index) => ({ text, index, region: key(textRegion(drawing, text.sets)) }));
+    const shown = shownKeys(drawing, visible);
+    const indexed = drawing.texts.map((text, index) => ({ text, index, region: key(textRegion(drawing, text.sets, shown)) }));
     const drawLines = (at: Point, lines: { content: string; index?: number; stray?: boolean }[]) =>
       lines.forEach((line, row) => {
         const held = drag?.kind === 'text' && drag.moved && drag.index === line.index;
@@ -499,9 +500,10 @@ export class VennModal extends Modal {
     panel.empty();
     this.field('Title', drawing.title, (value) => (drawing.title = value));
 
+    const shown = shownKeys(drawing, visible);
     const options: { name: string; value: Selection }[] = [
       { name: 'Nothing', value: { kind: 'none' } },
-      ...visible.filter(({ sets }) => key(textRegion(drawing, sets)) === key(sets)).map(({ sets }): { name: string; value: Selection } => ({
+      ...visible.filter(({ sets }) => key(textRegion(drawing, sets, shown)) === key(sets)).map(({ sets }): { name: string; value: Selection } => ({
         name: this.name(sets),
         value: sets.length === 1 ? { kind: 'circle', id: sets[0]! } : { kind: 'overlap', sets },
       })),
@@ -526,7 +528,7 @@ export class VennModal extends Modal {
     }
     if (selection.kind === 'circle' || selection.kind === 'overlap') {
       const sets = selection.kind === 'circle' ? [selection.id] : selection.sets;
-      const covering = visible.findLast((r) => this.fill(r.sets) && key(textRegion(drawing, r.sets)) === key(sets));
+      const covering = visible.findLast((r) => this.fill(r.sets) && key(textRegion(drawing, r.sets, shown)) === key(sets));
       this.colorField(covering?.sets ?? sets);
       panel.createEl('button', { text: 'Add text here' }).addEventListener('click', () => this.addText(sets));
     }

@@ -116,7 +116,8 @@ export function setsAt(d: Drawing, p: Point): string[] {
   return textRegion(d, sets, shownKeys(d, visible));
 }
 
-const shownKeys = (d: Drawing, visible = regions(d)) => new Set([...visible.map((r) => key(r.sets)), ...declaredKeys(d)]);
+/** The regions that Mermaid can draw. */
+export const shownKeys = (d: Drawing, visible = regions(d)) => new Set([...visible.map((r) => key(r.sets)), ...declaredKeys(d)]);
 
 /** Where a text in these sets goes: to the innermost circles, unless their overlap is too thin to be a region. */
 export function textRegion(d: Drawing, sets: string[], shown = shownKeys(d)): string[] {

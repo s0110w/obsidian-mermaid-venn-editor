@@ -145,9 +145,11 @@ test('text in a nested circle is saved when a thin overlap hides its region', ()
   d.texts.push({ sets: setsAt(d, { x: 400, y: 318 }), label: 'keep' });
   assert.match(toMermaid(d), /keep/);
   circle(d, 'D').y = 310;
-  assert.ok(toMermaid(d).includes('keep') || strayTexts(d).length === 1);
+  assert.match(toMermaid(d), /keep/);
+  assert.equal(strayTexts(d).length, 0);
   settleTexts(d, ['D']);
-  assert.ok(toMermaid(d).includes('keep') || strayTexts(d).length === 1);
+  assert.match(toMermaid(d), /keep/);
+  assert.equal(strayTexts(d).length, 0);
 });
 
 test('style values that need quotes stay valid', () => {

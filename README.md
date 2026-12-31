@@ -53,6 +53,8 @@ A set keeps its original size until you resize its circle. An overlap keeps its 
 
 An existing label on a `union` of nested sets also stays as it is until you move or resize one of the circles, or put text in one of them. The label then moves below the name of the inner set, and a text color that you wrote for the `union` no longer applies to it.
 
+The color of an inner circle can belong to its overlap with the outer one. If you move the circle out and save, that color is lost.
+
 ## Limits
 
 - Mermaid stores sizes, not positions. Obsidian can rotate or mirror your arrangement. The **Result in the note** preview shows the final layout.
