@@ -78,8 +78,10 @@ npm run build
 | Command | What it does |
 | --- | --- |
 | `npm test` | Tests the conversion with the Pele engine that Obsidian uses. Obsidian does not start. |
-| `npm run sandbox` | Opens the plugin in your installed Obsidian, with a separate profile and a sample vault. Your own vaults are not touched. |
-| `npm run test:obsidian` | Starts a clean sandbox, drives the editor with mouse and keyboard events, and quits. |
+| `npm run sandbox` | Opens the plugin in your installed Obsidian, with a separate profile and a sample vault. Your own vaults are not touched. Obsidian comes to the front and stays open until you close its window. |
+| `npm run test:obsidian` | Starts a clean sandbox without a visible window, drives the editor with mouse and keyboard events, and quits. You can keep typing in another app. The run fails if the checks take longer than 2 minutes. |
+
+If you are an AI reviewer, use `npm run test:obsidian`. `npm run sandbox` is for manual checks by a person.
 
 While a sandbox runs, Obsidian listens on a local debugging port without a password, so other programs on your computer can control the sandbox. A sandbox can also disconnect the `obsidian` command-line tool from your own Obsidian. Restart your own Obsidian to connect it again.
 
