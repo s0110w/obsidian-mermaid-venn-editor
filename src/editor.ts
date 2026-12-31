@@ -1,7 +1,7 @@
 import { type App, Modal, Notice, sanitizeHTMLToDom, setIcon } from 'obsidian';
 import {
-  addCircle, CANVAS, type Circle, type Drawing, fromTemplate, key, MAX_CIRCLES, type Pele, type Point, type Region,
-  regions, removeCircle, setsAt, spot, strayTexts, TEMPLATES, toMermaid,
+  addCircle, CANVAS, type Circle, commit, deleteCircle, type Drawing, fromTemplate, key, MAX_CIRCLES, type Pele, type Point,
+  type Region, regions, resizeCircle, setsAt, settle, spot, strayTexts, TEMPLATES, toMermaid,
 } from './venn.ts';
 
 type Tool = 'select' | 'circle' | 'text';
@@ -233,6 +233,7 @@ export class VennModal extends Modal {
     } else {
       if (!drag.moved) {
         if (drag.kind !== 'resize' && Math.hypot(p.x - drag.start.x, p.y - drag.start.y) < DRAG_THRESHOLD) return;
+        if (drag.kind === 'resize') commit(this.drawing, this.pele);
         if (drag.kind !== 'text') this.checkpoint();
         if (drag.kind === 'move') this.selected = { kind: 'circle', id: drag.id };
         drag.moved = true;
@@ -242,7 +243,12 @@ export class VennModal extends Modal {
       } else {
         const c = this.circle(drag.id);
         if (drag.kind === 'move') this.place(c, p.x - drag.grab.x, p.y - drag.grab.y);
-        else c.r = Math.max(MIN_RADIUS, Math.hypot(clamped.x - c.x, clamped.y - c.y) + drag.grab);
+        else {
+          // Start from the radii before the drag, so that a circle that grew with this one can shrink back.
+          this.drawing = structuredClone(this.undoStack.at(-1)!);
+          const least = Math.min(MIN_RADIUS, this.circle(c.id).r);
+          resizeCircle(this.drawing, c.id, Math.max(least, Math.hypot(clamped.x - c.x, clamped.y - c.y) + drag.grab));
+        }
       }
     }
     this.refresh();
@@ -261,8 +267,10 @@ export class VennModal extends Modal {
       const { start, end } = drag;
       const r = Math.max(Math.abs(end.x - start.x), Math.abs(end.y - start.y)) / 2;
       const center = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+      commit(this.drawing, this.pele);
       this.checkpoint();
       const c = r < DRAG_THRESHOLD ? addCircle(this.drawing, start) : addCircle(this.drawing, center, Math.max(MIN_RADIUS, r));
+      settle(this.drawing, this.pele);
       this.selected = { kind: 'circle', id: c.id };
       this.tool = 'select';
       this.refresh();
@@ -270,6 +278,7 @@ export class VennModal extends Modal {
       return;
     }
     if (drag.kind === 'move' && !drag.moved) this.selected = drag.click;
+    if (drag.kind === 'resize' && drag.moved) settle(this.drawing, this.pele);
     if (drag.kind === 'text' && drag.moved) {
       const sets = setsAt(this.drawing, drag.at);
       if (sets.length > 0) this.change(() => (this.drawing.texts[drag.index]!.sets = sets));
@@ -330,7 +339,7 @@ export class VennModal extends Modal {
     const selection = this.selected;
     if (this.drag || (selection.kind !== 'circle' && selection.kind !== 'text')) return;
     this.change(() => {
-      if (selection.kind === 'circle') removeCircle(this.drawing, selection.id);
+      if (selection.kind === 'circle') deleteCircle(this.drawing, selection.id, this.pele);
       else this.drawing.texts.splice(selection.index, 1);
       this.selected = { kind: 'none' };
     });

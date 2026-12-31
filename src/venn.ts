@@ -6,9 +6,16 @@ export interface Point {
   y: number;
 }
 
-export interface Circle extends Point {
+export interface Disc extends Point {
+  r: number;
+}
+
+export interface Circle extends Disc {
   id: string;
   label?: string;
+  /** The size in the code. Only a resize changes it. */
+  size: number;
+  /** The radius that Pele draws. It follows from the sizes of all the circles. */
   r: number;
 }
 
@@ -48,11 +55,15 @@ export const MAX_CIRCLES = 8;
 export const CANVAS = { width: 800, height: 560 };
 const DEFAULT_RADIUS = 110;
 const MIN_OVERLAP = 0.005;
+/** An overlap share above this counts as a set that lies inside the others. */
+const WHOLE = 0.999;
+/** Pele never draws a circle below this share of the largest radius. */
+const MIN_RATIO = 0.3;
 
 export const key = (sets: string[]) => JSON.stringify([...sets].sort());
 
 /** Area common to all the circles, integrated over vertical slices. */
-export function commonArea(circles: Circle[]): number {
+export function commonArea(circles: Disc[]): number {
   const left = Math.max(...circles.map((c) => c.x - c.r));
   const right = Math.min(...circles.map((c) => c.x + c.r));
   if (right <= left) return 0;
@@ -73,10 +84,26 @@ export function commonArea(circles: Circle[]): number {
   return area;
 }
 
+/** How much of the smallest circle lies inside all the others. */
+const overlapShare = (circles: Disc[]) => commonArea(circles) / (Math.PI * Math.min(...circles.map((c) => c.r)) ** 2);
+
 const unmoved = (d: Drawing, c: Circle) => {
   const o = d.origin.circles[c.id];
-  return o !== undefined && o.x === c.x && o.y === c.y && o.r === c.r;
+  return o !== undefined && o.x === c.x && o.y === c.y && o.size === c.size;
 };
+
+/** Whether the radius changed, although the user did not touch the circle. */
+const isRescaled = (d: Drawing, c: Circle) => unmoved(d, c) && c.r !== d.origin.circles[c.id]!.r;
+
+/** Gives every circle the radius that Pele will draw. Returns whether a radius changed. */
+function fitRadii(d: Drawing): boolean {
+  const own = d.circles.map(({ size }) => Math.sqrt(Math.max(0, size) / (Math.PI * d.unit)));
+  const least = MIN_RATIO * Math.max(...own);
+  if (least <= 0) return false;
+  const before = d.circles.map((c) => c.r);
+  d.circles.forEach((c, i) => (c.r = Math.max(own[i]!, least)));
+  return d.circles.some((c, i) => c.r !== before[i]);
+}
 
 /** Every set, then every visible overlap, ordered by the number of sets. */
 export function regions(d: Drawing): Region[] {
@@ -140,6 +167,12 @@ const idText = (id: string) => (/^[A-Za-z_][\w-]*$/.test(id) && !KEYWORD.test(id
 const idsText = (ids: string[]) => ids.map(idText).join(',');
 const labelText = (label: string) => `["${label.replace(/"/g, '#quot;').replace(/\s*\n\s*/g, '<br>')}"]`;
 const titleText = (title: string) => title.replace(/[#;\n]/g, (c) => (c === '\n' ? ' ' : `#${c.charCodeAt(0)};`));
+const round = (size: number) => Number(size.toPrecision(3));
+/** Mermaid has no exponents, which JavaScript uses for very small and very large numbers. */
+const sizeText = (size: number) => {
+  if (size >= 1e21) return String(BigInt(size));
+  return size < 1e-6 ? size.toFixed(20).replace(/\.?0+$/, '') : String(size);
+};
 const VALUE_TOKEN = /^(#[0-9a-f]{3,8}|[+-]?(\d+(\.\d+)?|\.\d+)|[a-z_][\w-]*)$/i;
 const valueText = (value: string) =>
   /^rgba?\([\d.,\s]+\)$/i.test(value) || value.split(' ').every((token) => VALUE_TOKEN.test(token) && !KEYWORD.test(token))
@@ -177,23 +210,34 @@ export function toMermaid(d: Drawing): string {
     visible.set(k, { sets, circles: d.circles.filter((c) => sets.includes(c.id)), area: 0 });
   }
 
+  const sizes = new Map(d.circles.map((c) => [c.id, c.size]));
+  // Pele enlarges a small set but not its `union`. A `union` below this size, rounded up, cannot hold a whole set.
+  const least = round(MIN_RATIO ** 2 * Math.max(...sizes.values()) * 1.005);
+
   const emitted = new Set<string>();
   for (const [k, region] of [...visible].sort(([, a], [, b]) => a.sets.length - b.sets.length)) {
     const single = region.sets.length === 1 ? region.circles[0] : undefined;
     const texts = d.texts.filter((t) => key(t.sets) === k && t.label.trim() !== '');
-    const fixed = region.circles.every((c) => unmoved(d, c));
-    if (fixed && !declared.has(k) && texts.length === 0 && !d.styles[k]) continue;
+    const untouched = region.circles.every((c) => unmoved(d, c));
+    if (untouched && !declared.has(k) && texts.length === 0 && !d.styles[k]) continue;
     emitted.add(k);
 
     const title = single ? undefined : texts.find((t) => t.id === undefined);
     const label = single ? single.label : title?.label;
-    const sameSize = single ? d.origin.circles[single.id]?.r === single.r : fixed;
-    const size = (sameSize ? d.origin.sizes[k] : undefined) ?? Number((region.area * d.unit).toPrecision(3));
+    const rescaled = untouched && region.circles.some((c) => isRescaled(d, c));
+    const share = overlapShare(rescaled ? region.circles.map((c) => d.origin.circles[c.id]!) : region.circles);
+    const smallest = Math.min(...region.sets.map((id) => sizes.get(id)!));
+    // A declared overlap is a real quantity, unless it held a whole set or is larger than one. Then only its share matters.
+    const declaredSize = d.origin.sizes[k]!;
+    const keepsShare = rescaled && share > 0 && (declaredSize > smallest || (declaredSize === smallest && share > WHOLE));
+    const kept = single ? single.size : untouched && !keepsShare ? d.origin.sizes[k] : undefined;
+    const drawn = Math.max(least, smallest);
+    const size = kept ?? (share > WHOLE ? drawn : round(share * drawn));
     const isDefault = size === 10 / region.sets.length ** 2;
     lines.push(
       `  ${single ? 'set' : 'union'} ${idsText(region.sets)}` +
         (label === undefined ? '' : labelText(label)) +
-        (isDefault ? '' : `:${size}`),
+        (isDefault ? '' : `:${sizeText(size)}`),
     );
     for (const t of texts) {
       if (t === title) continue;
@@ -230,13 +274,14 @@ export function openMermaid(source: string, pele: Pele): Drawing {
   if (key(drawn.map((c) => c.id)) !== key([...new Set(parsed.subsets.flatMap((s) => s.sets))])) {
     throw new Error('The editor cannot match the drawn circles to the sets in the code.');
   }
+  if (parsed.subsets.some(({ size }) => !Number.isFinite(size))) throw new Error('A size is too large for the editor.');
   if (drawn.length > MAX_CIRCLES) throw new Error(`The editor supports up to ${MAX_CIRCLES} sets.`);
   return fromMermaid(parts.head, parts.body, parsed, drawn);
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
 
-function drawnCircles(svg: string): Circle[] {
+function drawnCircles(svg: string): (Disc & { id: string })[] {
   return [...svg.matchAll(/<circle class="pele-venn-set"([^>]*)>/g)].map(([, attrs = '']) => {
     const attr = (name: string) => new RegExp(` ${name}="([^"]*)"`).exec(attrs)?.[1] ?? '';
     return {
@@ -262,7 +307,7 @@ function bodyNotes(body: string): string[] {
   return [...directives, ...comments.filter((comment) => /[^%\s]/.test(comment))];
 }
 
-function fromMermaid(head: string, body: string, parsed: VennModel, drawn: Circle[]): Drawing {
+function fromMermaid(head: string, body: string, parsed: VennModel, drawn: (Disc & { id: string })[]): Drawing {
   const d: Drawing = {
     head: head + bodyNotes(body).map((note) => note + '\n').join(''),
     title: decodeTitle(parsed.title ?? ''),
@@ -299,9 +344,11 @@ function fromMermaid(head: string, body: string, parsed: VennModel, drawn: Circl
       label: labels[key([c.id])],
       x: CANVAS.width / 2 + (c.x - (left + right) / 2) * scale,
       y: CANVAS.height / 2 + (c.y - (top + bottom) / 2) * scale,
+      size: d.origin.sizes[key([c.id])]!,
       r: c.r * scale,
     }));
-    d.unit = (d.origin.sizes[key([largest.id])] ?? 10) / (Math.PI * (largest.r * scale) ** 2);
+    d.unit = (Math.max(0, d.origin.sizes[key([largest.id])]!) || 10) / (Math.PI * (largest.r * scale) ** 2);
+    fitRadii(d);
     d.origin.circles = Object.fromEntries(d.circles.map((c) => [c.id, { ...c }]));
   }
 
@@ -340,9 +387,64 @@ export function fromTemplate(name: keyof typeof TEMPLATES): Drawing {
 
 export function addCircle(d: Drawing, at: Point, r = DEFAULT_RADIUS): Circle {
   const id = freeId(usedIds(d), (n) => (n < 26 ? String.fromCharCode(65 + n) : `Set${n + 1}`));
-  const circle = { id, x: at.x, y: at.y, r };
+  const circle = { id, x: at.x, y: at.y, size: 0, r: 0 };
   d.circles.push(circle);
+  resizeCircle(d, id, r);
   return circle;
+}
+
+export function resizeCircle(d: Drawing, id: string, r: number): void {
+  const c = d.circles.find((c) => c.id === id)!;
+  if (Math.abs(r - c.r) < 0.01) return;
+  const before = { ...c };
+  const sizeOf = (radius: number) => round(Math.PI * radius ** 2 * d.unit);
+  c.size = sizeOf(r);
+  fitRadii(d);
+  if (c.r === before.r) c.size = before.size;
+  else if (c.r > r) c.size = sizeOf(c.r);
+}
+
+/** Gives the circles the positions that the note shows. The scale stays, unless the drawing would be tiny. */
+function layOut(d: Drawing, pele: Pele): void {
+  const next = openMermaid(toMermaid(d), pele);
+  const middle = (circles: Circle[], axis: 'x' | 'y') => circles.reduce((sum, c) => sum + c[axis], 0) / circles.length;
+  const scale = Math.sqrt(next.unit / d.unit);
+  const from = { x: middle(next.circles, 'x'), y: middle(next.circles, 'y') };
+  const to = { x: middle(d.circles, 'x'), y: middle(d.circles, 'y') };
+  const circles = next.circles.map((c) => ({
+    ...c,
+    x: to.x + (c.x - from.x) * scale,
+    y: to.y + (c.y - from.y) * scale,
+    r: c.r * scale,
+  }));
+  const isLarge = circles.some((c) => c.r >= DEFAULT_RADIUS / 3);
+  if (isLarge && circles.every((c) => c.x >= 0 && c.x <= CANVAS.width && c.y >= 0 && c.y <= CANVAS.height)) {
+    next.circles = circles;
+    next.unit = d.unit;
+    next.origin.circles = Object.fromEntries(circles.map((c) => [c.id, { ...c }]));
+  }
+  Object.assign(d, { circles: next.circles, unit: next.unit, origin: next.origin });
+}
+
+/**
+ * Makes the overlaps on the canvas the declared ones. Call this before you add, resize, or remove a circle. That can
+ * rescale other circles, and only declared overlaps keep their size then.
+ */
+export function commit(d: Drawing, pele: Pele): void {
+  const { sizes } = openMermaid(toMermaid(d), pele).origin;
+  d.origin = { circles: Object.fromEntries(d.circles.map((c) => [c.id, { ...c }])), sizes };
+}
+
+/**
+ * Call this after a circle was added or resized. If Pele then draws small sets at another radius, and that affects
+ * an overlap that the user did not touch, the centers on the canvas are out of date.
+ */
+export function settle(d: Drawing, pele: Pele): void {
+  const overlaps = new Set([...regions(d).map((r) => key(r.sets)), ...declaredKeys(d)]);
+  const isStale = d.circles.some(
+    (a) => isRescaled(d, a) && d.circles.some((b) => b !== a && unmoved(d, b) && overlaps.has(key([a.id, b.id]))),
+  );
+  if (isStale) layOut(d, pele);
 }
 
 /** Removes a circle. Its texts stay in the sets that remain. */
@@ -352,4 +454,11 @@ export function removeCircle(d: Drawing, id: string): void {
     .map((t) => ({ ...t, sets: t.sets.filter((s) => s !== id) }))
     .filter((t) => t.sets.length > 0);
   for (const [k, style] of Object.entries(d.styles)) if (style.targets.includes(id)) delete d.styles[k];
+}
+
+/** Removes a circle, and lays the others out again if Pele then draws them at another radius. */
+export function deleteCircle(d: Drawing, id: string, pele: Pele): void {
+  commit(d, pele);
+  removeCircle(d, id);
+  if (fitRadii(d)) layOut(d, pele);
 }

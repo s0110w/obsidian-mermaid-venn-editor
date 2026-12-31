@@ -53,6 +53,9 @@ A set keeps its original size until you resize its circle. An overlap keeps its 
 ## Limits
 
 - Mermaid stores sizes, not positions. Obsidian can rotate or mirror your arrangement. The **Result in the note** preview shows the final layout.
+- Obsidian never draws a circle below 30% of the largest radius, so the canvas has the same limit. Small circles grow with the largest one, and so does an overlap that covers a whole small circle.
+- When the largest circle changes, the canvas can lay the circles out again, so that overlaps you did not touch keep their size.
+- A block can declare a set below that limit. The set keeps its size, but its overlaps are written at the size that Obsidian draws. They can be larger than the set.
 - With four or more sets, Obsidian approximates the overlaps.
 - The editor supports up to 8 sets.
 - Comments and directives inside the block move to its top when you save.
