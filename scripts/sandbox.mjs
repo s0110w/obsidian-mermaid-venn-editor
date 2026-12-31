@@ -90,9 +90,10 @@ if (TEST) {
 const child = spawn(APP, [`--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`], { stdio: 'ignore' });
 const exited = new Promise((resolve) => child.once('exit', resolve));
 let stop;
+let opened = false;
 const stopped = new Promise((resolve, reject) => {
-  // Ctrl+C is the usual way to end a manual sandbox, so only a test run counts it as a failure.
-  stop = (reason) => (TEST ? reject(new Error(reason)) : resolve(0));
+  // Only a manual sandbox opens. Ctrl+C is then the usual way to end it, and not a failure.
+  stop = (reason) => (opened ? resolve(0) : reject(new Error(reason)));
 });
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => stop(`Stopped by ${signal}.`));
 // npm does not pass SIGHUP on. It ends, and this script gets a new parent.
@@ -166,6 +167,7 @@ async function main() {
   }
   await run(`await app.workspace.openLinkText('Existing', '', false)`);
   console.log(`The sandbox vault is ${vault}\nRun "npm run dev" in another terminal, then press Cmd+R in the sandbox to load a new build.`);
+  opened = true;
   return stopped;
 }
 
