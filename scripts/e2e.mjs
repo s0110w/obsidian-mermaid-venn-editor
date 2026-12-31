@@ -137,6 +137,19 @@ export async function check({ send, run, until, EXISTING }) {
   await press('Escape');
   ok('a second Escape discards the changes', await closed());
 
+  const windowsNote = 'top\r\n\r\n```mermaid\r\nvenn-beta\r\n  set A\r\n  set B\r\n```\r\n';
+  await run(`await app.vault.create('Windows.md', ${JSON.stringify(windowsNote)})`);
+  await show('Windows.md', 'source');
+  await run(`const leaf = app.workspace.getLeaf('split'); await leaf.setViewState({ type: 'markdown', active: true, state: { file: 'Windows.md', mode: 'preview' } })`);
+  await until(`document.querySelector('.markdown-preview-view .venn-edit-button')`);
+  await run(`document.querySelector('.markdown-preview-view .venn-edit-button').click()`);
+  const windowsOpens = await opened();
+  const windowsText = await run(`return await app.vault.adapter.read('Windows.md')`);
+  ok('a CRLF note in two panes opens and keeps its line ends', windowsOpens && windowsText === windowsNote, JSON.stringify(windowsText));
+  await press('Escape');
+  await closed();
+  await run(`app.workspace.activeLeaf.detach()`);
+
   await show('Existing.md', 'preview');
   await until(`document.querySelector('.markdown-preview-view .venn-edit-button')`);
   await run(`document.querySelector('.markdown-preview-view .venn-edit-button').click()`);

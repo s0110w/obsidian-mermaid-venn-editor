@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findDrawnBlock, findPart, findVennBlock } from '../src/block.ts';
+import { findDrawnBlock, findPart, findVennBlock, quoteEnd } from '../src/block.ts';
 
 const quote = (...lines: string[]) => lines.map((line) => `> ${line}`);
 const venn = (id: string) => ['```mermaid', 'venn-beta', `  set ${id}`, '```'];
@@ -23,6 +23,35 @@ test('no block is paired when a hidden block makes the counts differ', () => {
 test('no block is paired when raw HTML can pass for a diagram', () => {
   const lines = quote('[!note]', '<div class="mermaid">x</div>', '', ...venn('A'), '', '%%', ...venn('Hidden'), '%%');
   assert.equal(findDrawnBlock(lines, 0, lines.length - 1, 1, 2), undefined);
+  for (const html of [['<div class = "mermaid">x</div>'], ['<div', 'class="mermaid">x</div>'], ['<div title=">" class="mermaid">x</div>']]) {
+    const other = quote('[!note]', ...html, '', ...venn('A'), '', '%%', ...venn('Hidden'), '%%');
+    assert.equal(findDrawnBlock(other, 0, other.length - 1, 1, 2), undefined);
+  }
+});
+
+test('a line with many tags does not slow the search down', () => {
+  const lines = quote('[!note]', '<class='.repeat(3000), '', ...venn('A'));
+  const start = performance.now();
+  findDrawnBlock(lines, 0, lines.length - 1, 0, 1);
+  assert.ok(performance.now() - start < 500);
+});
+
+test('a block that starts in a task item counts', () => {
+  const task = (id: string) => ['- [ ] ```mermaid', ...venn(id).slice(1).map((line) => `  ${line}`)];
+  const lines = quote('[!note]', ...task('A'), ...task('B'));
+  assert.deepEqual(findDrawnBlock(lines, 0, lines.length - 1, 1, 2), { from: 5, to: 8, prefix: '>   ', source: 'venn-beta\n  set B' });
+  const hidden = quote('[!note]', '%%', ...venn('X'), ...venn('Y'), '%%', ...task('A'), ...task('B'));
+  assert.equal(findDrawnBlock(hidden, 0, hidden.length - 1, 0, 2), undefined);
+});
+
+test('no block is paired when it ends after the drawn part', () => {
+  const lines = [...quote('[!note]', '```mermaid', 'venn-beta', '  set A'), '```'];
+  assert.equal(findDrawnBlock(lines, 0, 3, 0, 1), undefined);
+});
+
+test('a quote goes on through a paragraph line without a mark, but not through a fence', () => {
+  assert.equal(quoteEnd(['> [!note]', '> text', 'more', '> end', '', 'x'], 0), 3);
+  assert.equal(quoteEnd(['> [!note]', '> text', ...venn('A')], 0), 1);
 });
 
 test('no block is paired when an unclosed fence makes the counts agree by chance', () => {
@@ -49,6 +78,7 @@ test('inline code at the start of a line does not open a block', () => {
 test('an embedded part of a note is found only if it occurs once', () => {
   assert.equal(findPart('# A\n\nx\n# B\n\nx\n', '# B\n\nx\n'), 3);
   assert.equal(findPart('x\n', 'x\n'), 0);
+  assert.equal(findPart('# A\r\n\r\nx\r\n', 'x\n'), 2);
   assert.equal(findPart('x\n\nx\n', 'x'), undefined);
   assert.equal(findPart('- x', 'y'), undefined);
   assert.equal(findPart('x\n  y\n\n[^1]: x\n      y\n', 'x\n  y'), undefined);

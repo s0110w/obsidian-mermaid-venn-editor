@@ -1,5 +1,5 @@
 import { type Editor, loadMermaid, type MarkdownPostProcessorContext, MarkdownView, Notice, Plugin, setIcon, setTooltip, type TFile } from 'obsidian';
-import { type Block, findDrawnBlock, findPart, findVennBlock, isInCodeBlock, splitSource } from './block.ts';
+import { type Block, findDrawnBlock, findPart, findVennBlock, isInCodeBlock, quoteEnd, splitSource } from './block.ts';
 import { VennModal } from './editor.ts';
 import { fromTemplate, openMermaid, type Pele } from './venn.ts';
 
@@ -63,6 +63,7 @@ export default class MermaidVennEditor extends Plugin {
         if (inLiveCallout) return this.openInCallout(el, index, diagrams.length);
         const found = find();
         if (found) void this.openInFile(file, found.block, found.text);
+        else new Notice(NOT_FOUND);
       });
     });
   }
@@ -94,9 +95,7 @@ export default class MermaidVennEditor extends Plugin {
     const at = this.locate(callout);
     if (!at) return;
     const lines = at.editor.getValue().split('\n');
-    let end = at.line;
-    while (/^\s*>/.test(lines[end + 1] ?? '')) end++;
-    const block = findDrawnBlock(lines, at.line, end, index, count);
+    const block = findDrawnBlock(lines, at.line, quoteEnd(lines, at.line), index, count);
     if (block) void this.openInEditor(at.editor, block.from);
     else new Notice(NOT_FOUND);
   }
@@ -134,7 +133,10 @@ export default class MermaidVennEditor extends Plugin {
   /** Opens a block of `text`, which is the whole file, or a part of it if a note embeds a heading or a block. */
   private async openInFile(file: TFile, block: Block, text: string): Promise<void> {
     for (const { view } of this.app.workspace.getLeavesOfType('markdown')) {
-      if (view instanceof MarkdownView && view.file === file) await view.save();
+      if (!(view instanceof MarkdownView) || view.file !== file) continue;
+      // A save writes LF line ends, so it must not touch a CRLF note without edits.
+      const saved = (await this.app.vault.read(file)).replaceAll('\r\n', '\n');
+      if (view.getViewData().replaceAll('\r\n', '\n') !== saved) await view.save();
     }
     const offset = findPart(await this.app.vault.read(file), text);
     if (offset === undefined) {

@@ -5,7 +5,7 @@ export interface Block {
   source: string;
 }
 
-const OPEN = /^((?:\s|>|[-*+]\s|\d+[.)]\s)*)(`{3,}(?!.*`)|~{3,})\s*([^\s`]*)/;
+const OPEN = /^((?:\s|>|(?:[-*+]|\d+[.)])\s(?:\s*\[.\]\s)?)*)(`{3,}(?!.*`)|~{3,})\s*([^\s`]*)/;
 
 interface Fence extends Block {
   lang: string;
@@ -17,7 +17,7 @@ function* fencesIn(lines: string[]): Generator<Fence> {
     const open = OPEN.exec(lines[from]!);
     if (!open) continue;
     const fence = open[2]!;
-    const prefix = open[1]!.replace(/[^\s>]/g, ' ');
+    const prefix = open[1]!.replace(/\[.\]\s/g, '').replace(/[^\s>]/g, ' ');
     const strip = (text: string) =>
       (text.startsWith(prefix) ? text.slice(prefix.length) : text.replace(/^[\s>]*/, '')).replace(/\r$/, '');
     const isClose = (text: string) => {
@@ -58,14 +58,22 @@ export function findDrawnBlock(lines: string[], from: number, to: number, index:
   const fences = [...fencesIn(lines)].filter((fence) => fence.to >= from && fence.from <= to);
   // Obsidian ends an unclosed fence with its quote or list item. Here it runs on and can hide a block that is drawn.
   const isUncertain = (fence: Fence) => fence.from < from || fence.to > to || fence.source.split('\n').some((line) => OPEN.test(line));
-  const hasHtml = lines.slice(from, to + 1).some((line) => /<[^>]+class=[^>]*mermaid/i.test(line));
+  const hasHtml = lines.slice(from, to + 1).some((line) => /class\s*=/i.test(line));
   if (hasHtml || fences.some(isUncertain)) return undefined;
   const mermaid = fences.filter((fence) => fence.lang === 'mermaid');
   return mermaid.length === count ? toVennBlock(mermaid[index]) : undefined;
 }
 
+/** The last line of the quote at `line`. A paragraph in a quote can go on without `>`. A fence cannot. */
+export function quoteEnd(lines: string[], line: number): number {
+  const goesOn = (text = '') => /^\s*>/.test(text) || (text.trim() !== '' && !OPEN.test(text));
+  while (goesOn(lines[line + 1])) line++;
+  return line;
+}
+
 /** The line of `data` where `part` starts. Undefined if `part` is not there, or occurs again with any indentation. */
 export function findPart(data: string, part: string): number | undefined {
+  [data, part] = [data, part].map((text) => text.replaceAll('\r\n', '\n')) as [string, string];
   const start = data.indexOf(part);
   // Obsidian removes the indentation from an embedded list item or footnote, which can make it look like another block.
   const [flatData, flatPart] = [data, part].map((text) => text.replace(/^[ \t]+/gm, '')) as [string, string];
