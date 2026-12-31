@@ -146,6 +146,9 @@ const valueText = (value: string) =>
     ? value
     : `"${value}"`;
 
+/** Whether the browser can use the value without a request to another server. */
+export const isLocal = (value: string) => !/url\(|\\/i.test(value);
+
 export function freeId(used: Set<string>, candidates: (n: number) => string): string {
   for (let n = 0; ; n++) {
     const id = candidates(n);

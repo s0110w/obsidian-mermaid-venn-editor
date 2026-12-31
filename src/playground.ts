@@ -245,6 +245,7 @@ const applyFirst = (e: Event) => {
   }
 };
 editorHost.addEventListener('pointerdown', applyFirst, true);
+editorHost.addEventListener('click', applyFirst, true);
 editorHost.addEventListener('focusin', applyFirst, true);
 
 /** The diagram as code, or undefined if a part of it would be lost. */
@@ -259,7 +260,8 @@ async function copyOutput(label: string, toText: (source: string) => string): Pr
   const source = output();
   if (source === undefined) return;
   try {
-    if (await copyText(toText(source), label)) savedSource = source;
+    // The page cannot open an SVG, so a copy of it does not save the diagram.
+    if ((await copyText(toText(source), label)) && label !== 'SVG') savedSource = source;
   } catch (error) {
     notify(error instanceof Error ? error.message : String(error));
   }

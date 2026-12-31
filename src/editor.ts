@@ -1,5 +1,5 @@
 import {
-  addCircle, CANVAS, type Circle, type Drawing, fromTemplate, key, MAX_CIRCLES, type Pele, type Point, type Region,
+  addCircle, CANVAS, type Circle, type Drawing, fromTemplate, isLocal, key, MAX_CIRCLES, type Pele, type Point, type Region,
   regions, removeCircle, setsAt, spot, strayTexts, TEMPLATES, toMermaid,
 } from './venn.ts';
 
@@ -413,8 +413,7 @@ export class VennEditor {
 
   private fill(sets: string[]): string | undefined {
     const fill = this.drawing.styles[key(sets)]?.props['fill'];
-    // A url() here would make the browser contact another server.
-    return fill && CSS.supports('color', fill) && !/url\(|\\/i.test(fill) ? fill : undefined;
+    return fill && (fill === 'none' || CSS.supports('color', fill)) && isLocal(fill) ? fill : undefined;
   }
 
   private renderCanvas(visible: Region[]): void {
@@ -431,7 +430,9 @@ export class VennEditor {
       const circle = { cx: c.x, cy: c.y, r: c.r };
       svgEl(svgEl(defs, 'clipPath', { attr: { id } }), 'circle', { attr: circle });
       const shape = svgEl(svg, 'circle', { cls: 'venn-circle', attr: circle });
-      shape.style.setProperty('--venn-color', this.fill([c.id]) ?? `var(--mermaid-color-${i + 1})`);
+      const fill = this.fill([c.id]);
+      if (fill === 'none') shape.style.fill = fill;
+      shape.style.setProperty('--venn-color', fill && fill !== 'none' ? fill : `var(--mermaid-color-${i + 1})`);
       shape.classList.toggle('is-selected', selection.kind === 'circle' && selection.id === c.id);
     });
 
