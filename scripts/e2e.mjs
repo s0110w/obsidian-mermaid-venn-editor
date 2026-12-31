@@ -137,6 +137,28 @@ export async function check({ send, run, until, EXISTING }) {
   await press('Escape');
   ok('a second Escape discards the changes', await closed());
 
+  await command(4, 0);
+  await opened();
+  await run(`[...document.querySelectorAll('.venn-toolbar button')].find((b) => b.textContent === 'Subset').click()`);
+  const [, inner] = await circles();
+  await click(inner.x + inner.r / 2, inner.y);
+  const chosen = () => run(`return document.querySelector('.venn-panel select').selectedOptions[0].textContent`);
+  ok('a click on a nested circle selects it', (await chosen()) === 'B', await chosen());
+  await press('t');
+  await click(inner.x, inner.y);
+  await type('Shared');
+  await press('Enter');
+  const boxes = (selector) =>
+    run(`return [...document.querySelectorAll('${selector}')].map((t) => ({ text: t.textContent, ...t.getBoundingClientRect().toJSON() }))`);
+  for (const [where, selector] of [['canvas', '.venn-text'], ['note preview', '.venn-preview text']]) {
+    const all = await boxes(selector);
+    const [name, text] = ['B', 'Shared'].map((label) => all.find((t) => t.text.trim() === label));
+    ok(`text in a nested circle is below its name on the ${where}`, name && text && text.top >= name.bottom - 4, JSON.stringify(all));
+  }
+  await press('Escape');
+  await press('Escape');
+  await closed();
+
   await show('Existing.md', 'preview');
   await until(`document.querySelector('.markdown-preview-view .venn-edit-button')`);
   await run(`document.querySelector('.markdown-preview-view .venn-edit-button').click()`);

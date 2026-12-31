@@ -46,14 +46,20 @@ The arrow keys move the selected circle, and `Delete` removes the selection. `Ct
 - Each circle becomes a `set`. Its area becomes the size.
 - Each visible overlap becomes a `union`. The overlapping area becomes the size.
 - The first text in an overlap becomes the `union` label. Other texts become `text` nodes.
+- Text in a circle that is inside another one becomes a `text` node of the inner `set`, because Mermaid draws a `union` label over the name of that set.
 - Colors become `style` statements.
 
 A set keeps its original size until you resize its circle. An overlap keeps its original size until you move or resize one of its circles.
+
+An existing label on a `union` of nested sets also stays as it is until you move or resize one of the circles, or put text in one of them. The label then moves below the name of the inner set, and a text color that you wrote for the `union` no longer applies to it.
+
+The color of an inner circle can belong to its overlap with the outer one. If you move the circle out and save, that color is lost.
 
 ## Limits
 
 - Mermaid stores sizes, not positions. Obsidian can rotate or mirror your arrangement. The **Result in the note** preview shows the final layout.
 - With four or more sets, Obsidian approximates the overlaps.
+- If most of a circle is inside another one, Obsidian draws the name of its set at the center of the circle. Text in an overlap that covers the center can then cover the name.
 - The editor supports up to 8 sets.
 - Comments and directives inside the block move to its top when you save.
 - The plugin needs Obsidian 1.15 or later, which draws Mermaid with [Pele](https://github.com/obsidianmd/pele). It reads the circles from Pele's SVG output, so a change to that output can break editing of existing blocks.

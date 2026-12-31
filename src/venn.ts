@@ -94,16 +94,47 @@ export function regions(d: Drawing): Region[] {
   return found;
 }
 
+const encloses = (outer: Circle, inner: Circle) =>
+  commonArea([outer, inner]) >= Math.PI * inner.r ** 2 * (1 - MIN_OVERLAP);
+
+/**
+ * The same region without the circles that enclose another of its circles. If B is inside A, their overlap is B.
+ * Mermaid would draw a label on `union A,B` over the name of B. Of equal circles, the last one stays.
+ */
+export function innermost(d: Drawing, sets: string[]): string[] {
+  const circles = d.circles.filter((c) => sets.includes(c.id));
+  const adds = (c: Circle, i: number) => !circles.some((o, j) => (o.r - c.r || i - j) < 0 && encloses(c, o));
+  return circles.filter(adds).map((c) => c.id);
+}
+
+export const contains = (c: Circle, p: Point) => Math.hypot(p.x - c.x, p.y - c.y) <= c.r;
+
 /** The sets of the smallest region that contains the point. An overlap too thin to be a region does not count. */
 export function setsAt(d: Drawing, p: Point): string[] {
-  const inside = (c: Circle) => Math.hypot(p.x - c.x, p.y - c.y) <= c.r;
-  return regions(d).findLast((region) => region.circles.every(inside))?.sets ?? [];
+  const visible = regions(d);
+  const sets = visible.findLast((region) => region.circles.every((c) => contains(c, p)))?.sets ?? [];
+  return textRegion(d, sets, shownKeys(d, visible));
+}
+
+/** The regions that Mermaid can draw. */
+export const shownKeys = (d: Drawing, visible = regions(d)) => new Set([...visible.map((r) => key(r.sets)), ...declaredKeys(d)]);
+
+/** Where a text in these sets goes: to the innermost circles, unless their overlap is too thin to be a region. */
+export function textRegion(d: Drawing, sets: string[], shown = shownKeys(d)): string[] {
+  const inner = innermost(d, sets);
+  return shown.has(key(inner)) ? inner : sets;
+}
+
+/** Call this before a change to the sets. Text in a nested circle then stays with that circle, not with its parent. */
+export function settleTexts(d: Drawing, sets: string[]): void {
+  const shown = shownKeys(d);
+  for (const t of d.texts) if (t.sets.some((id) => sets.includes(id))) t.sets = textRegion(d, t.sets, shown);
 }
 
 /** The roomiest point of a region. It avoids the other circles when there is enough room. */
 export function spot(d: Drawing, region: Region): Point {
-  const outside = d.circles.filter((c) => !region.circles.includes(c));
   const small = region.circles.reduce((a, b) => (b.r < a.r ? b : a));
+  const outside = d.circles.filter((c) => !region.circles.includes(c) && !encloses(c, small));
   const search = (avoid: Circle[]) => {
     const steps = 40;
     let best = { x: small.x, y: small.y, margin: -Infinity };
@@ -126,8 +157,8 @@ export function spot(d: Drawing, region: Region): Point {
 
 /** Texts whose circles no longer overlap. Mermaid has no region to draw them in. */
 export function strayTexts(d: Drawing, visible = regions(d)): Text[] {
-  const keys = new Set([...visible.map((r) => key(r.sets)), ...declaredKeys(d)]);
-  return d.texts.filter((t) => t.label.trim() !== '' && !keys.has(key(t.sets)));
+  const shown = shownKeys(d, visible);
+  return d.texts.filter((t) => t.label.trim() !== '' && !shown.has(key(textRegion(d, t.sets, shown))));
 }
 
 function declaredKeys(d: Drawing): string[] {
@@ -177,10 +208,15 @@ export function toMermaid(d: Drawing): string {
     visible.set(k, { sets, circles: d.circles.filter((c) => sets.includes(c.id)), area: 0 });
   }
 
+  const shown = new Set(visible.keys());
+  const textsIn = Map.groupBy(
+    d.texts.filter((t) => t.label.trim() !== ''),
+    (t) => key(declared.has(key(t.sets)) ? t.sets : textRegion(d, t.sets, shown)),
+  );
   const emitted = new Set<string>();
   for (const [k, region] of [...visible].sort(([, a], [, b]) => a.sets.length - b.sets.length)) {
     const single = region.sets.length === 1 ? region.circles[0] : undefined;
-    const texts = d.texts.filter((t) => key(t.sets) === k && t.label.trim() !== '');
+    const texts = textsIn.get(k) ?? [];
     const fixed = region.circles.every((c) => unmoved(d, c));
     if (fixed && !declared.has(k) && texts.length === 0 && !d.styles[k]) continue;
     emitted.add(k);
@@ -345,11 +381,18 @@ export function addCircle(d: Drawing, at: Point, r = DEFAULT_RADIUS): Circle {
   return circle;
 }
 
-/** Removes a circle. Its texts stay in the sets that remain. */
+/** Removes a circle. Its texts stay in the sets that remain, or in the circles around it. */
 export function removeCircle(d: Drawing, id: string): void {
-  d.circles = d.circles.filter((c) => c.id !== id);
+  settleTexts(d, [id]);
+  const removed = d.circles.find((c) => c.id === id)!;
+  d.circles = d.circles.filter((c) => c !== removed);
+  const around = d.circles.filter((c) => encloses(c, removed)).map((c) => c.id);
   d.texts = d.texts
-    .map((t) => ({ ...t, sets: t.sets.filter((s) => s !== id) }))
+    .map((t) => {
+      if (!t.sets.includes(id)) return t;
+      const rest = t.sets.filter((s) => s !== id);
+      return { ...t, sets: textRegion(d, rest.length > 0 ? rest : around) };
+    })
     .filter((t) => t.sets.length > 0);
   for (const [k, style] of Object.entries(d.styles)) if (style.targets.includes(id)) delete d.styles[k];
 }
