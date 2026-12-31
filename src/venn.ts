@@ -228,7 +228,8 @@ export function toMermaid(d: Drawing): string {
     const share = overlapShare(rescaled ? region.circles.map((c) => d.origin.circles[c.id]!) : region.circles);
     const smallest = Math.min(...region.sets.map((id) => sizes.get(id)!));
     // A declared overlap is a real quantity, unless it held a whole set or is larger than one. Then only its share matters.
-    const keepsShare = rescaled && share > 0 && (share > WHOLE || d.origin.sizes[k]! > smallest);
+    const declaredSize = d.origin.sizes[k]!;
+    const keepsShare = rescaled && share > 0 && (declaredSize > smallest || (declaredSize === smallest && share > WHOLE));
     const kept = single ? single.size : untouched && !keepsShare ? d.origin.sizes[k] : undefined;
     const drawn = Math.max(least, smallest);
     const size = kept ?? (share > WHOLE ? drawn : round(share * drawn));
@@ -394,6 +395,7 @@ export function addCircle(d: Drawing, at: Point, r = DEFAULT_RADIUS): Circle {
 
 export function resizeCircle(d: Drawing, id: string, r: number): void {
   const c = d.circles.find((c) => c.id === id)!;
+  if (Math.abs(r - c.r) < 0.01) return;
   const before = { ...c };
   const sizeOf = (radius: number) => round(Math.PI * radius ** 2 * d.unit);
   c.size = sizeOf(r);
@@ -404,12 +406,7 @@ export function resizeCircle(d: Drawing, id: string, r: number): void {
 
 /** Gives the circles the positions that the note shows. The scale stays, unless the drawing would be tiny. */
 function layOut(d: Drawing, pele: Pele): void {
-  let next: Drawing;
-  try {
-    next = openMermaid(toMermaid(d), pele);
-  } catch {
-    return;
-  }
+  const next = openMermaid(toMermaid(d), pele);
   const middle = (circles: Circle[], axis: 'x' | 'y') => circles.reduce((sum, c) => sum + c[axis], 0) / circles.length;
   const scale = Math.sqrt(next.unit / d.unit);
   const from = { x: middle(next.circles, 'x'), y: middle(next.circles, 'y') };

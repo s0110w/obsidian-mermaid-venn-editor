@@ -379,6 +379,22 @@ test('circles stay in place when the rescaled ones overlap nothing', () => {
   assert.deepEqual(d.circles.map(({ id, x, y }) => ({ id, x, y })), before);
 });
 
+test('a deletion fits the drawing to the canvas again if only tiny circles are left', () => {
+  const d = open('venn-beta\n  set US:1000\n  set SF:5\n  set LA:4\n  union SF,LA:3');
+  commit(d, pele);
+  resizeCircle(d, 'US', 60);
+  settle(d, pele);
+  deleteCircle(d, 'US', pele);
+  assert.ok(Math.abs(circle(d, 'SF').r - 110) < 0.1);
+});
+
+test('a circle that returns to its radius keeps the exact size', () => {
+  const d = open('venn-beta\n  set A:1234\n  set B:1000');
+  const { r } = circle(d, 'A');
+  resizeCircle(d, 'A', r);
+  assert.match(toMermaid(d), /set A:1234\n/);
+});
+
 test('extreme sizes do not block an edit', () => {
   const d = open('venn-beta\n  set A:9000000000000000000000\n  set B:5\n  set C:4\n  union B,C:3');
   assert.match(toMermaid(d), /set A:9000000000000000000000\n/);
