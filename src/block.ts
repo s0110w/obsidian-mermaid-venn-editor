@@ -58,7 +58,7 @@ export function findDrawnBlock(lines: string[], from: number, to: number, index:
   const fences = [...fencesIn(lines)].filter((fence) => fence.to >= from && fence.from <= to);
   // Obsidian ends an unclosed fence with its quote or list item. Here it runs on and can hide a block that is drawn.
   const isUncertain = (fence: Fence) => fence.from < from || fence.to > to || fence.source.split('\n').some((line) => OPEN.test(line));
-  const hasHtml = lines.slice(from, to + 1).some((line) => /class\s*=/i.test(line));
+  const hasHtml = /class[\s>]*=/i.test(lines.slice(from, to + 1).join('\n'));
   if (hasHtml || fences.some(isUncertain)) return undefined;
   const mermaid = fences.filter((fence) => fence.lang === 'mermaid');
   return mermaid.length === count ? toVennBlock(mermaid[index]) : undefined;

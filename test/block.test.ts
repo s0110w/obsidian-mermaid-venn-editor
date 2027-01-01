@@ -23,7 +23,7 @@ test('no block is paired when a hidden block makes the counts differ', () => {
 test('no block is paired when raw HTML can pass for a diagram', () => {
   const lines = quote('[!note]', '<div class="mermaid">x</div>', '', ...venn('A'), '', '%%', ...venn('Hidden'), '%%');
   assert.equal(findDrawnBlock(lines, 0, lines.length - 1, 1, 2), undefined);
-  for (const html of [['<div class = "mermaid">x</div>'], ['<div', 'class="mermaid">x</div>'], ['<div title=">" class="mermaid">x</div>']]) {
+  for (const html of [['<div class = "mermaid">x</div>'], ['<div', 'class="mermaid">x</div>'], ['<div title=">" class="mermaid">x</div>'], ['<div class', '="mermaid">x</div>']]) {
     const other = quote('[!note]', ...html, '', ...venn('A'), '', '%%', ...venn('Hidden'), '%%');
     assert.equal(findDrawnBlock(other, 0, other.length - 1, 1, 2), undefined);
   }
