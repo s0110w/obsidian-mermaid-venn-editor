@@ -29,7 +29,9 @@ Obsidian draws the block without the plugin.
 
 - To insert a diagram, run **Insert or edit Venn diagram** from the command palette, the ribbon, or the editor context menu.
 - To edit a diagram in Live Preview, double-click it. You can also put the cursor in its code block and run the same command.
-- To edit a diagram in Reading view, point to it and click the button in its lower corner.
+- To edit a diagram in Reading view, or in a callout in Live Preview, point to it and click the button in its lower corner.
+
+You can open diagrams in callouts, quotes, lists, and popout windows in the same way. [Limits](#limits) lists the exceptions.
 
 ## Draw
 
@@ -56,6 +58,12 @@ A set keeps its original size until you resize its circle. An overlap keeps its 
 - With four or more sets, Obsidian approximates the overlaps.
 - The editor supports up to 8 sets.
 - Comments and directives inside the block move to its top when you save.
+- In Live Preview, a double-click does not open a diagram in a callout, because the first click makes Obsidian show the source. Use the button.
+- In Live Preview, Obsidian shows a diagram in a quote as source. Put the cursor in the code block and run the command.
+- In Reading view, a diagram in a footnote has no button. Use the command.
+- The plugin opens a diagram only if it can tell which code block the diagram comes from. Otherwise the button is missing, or it shows a message. Open the note that contains the code block, put the cursor in the block, and run the command. This happens in two cases:
+  - The same callout, quote, or list contains a Mermaid block that Obsidian does not draw, for example in a comment. It can also contain a code block that shows other code fences, or HTML with a `mermaid` class.
+  - Another note embeds a part of the note, such as `![[Note#^id]]`, and that part is indented or occurs twice in the note.
 - The plugin needs Obsidian 1.15 or later, which draws Mermaid with [Pele](https://github.com/obsidianmd/pele). It reads the circles from Pele's SVG output, so a change to that output can break editing of existing blocks.
 - The plugin has been tested on Obsidian 1.16.2 for macOS. It has not been tested on mobile.
 

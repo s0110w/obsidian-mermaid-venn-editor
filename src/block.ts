@@ -5,19 +5,19 @@ export interface Block {
   source: string;
 }
 
-const OPEN = /^((?:\s|>|[-*+]\s|\d+[.)]\s)*)(`{3,}|~{3,})\s*([^\s`]*)/;
+const OPEN = /^((?:\s|>|(?:[-*+]|\d+[.)])\s(?:\s*\[.\]\s)?)*)(`{3,}(?!.*`)|~{3,})\s*([^\s`]*)/;
 
 interface Fence extends Block {
   lang: string;
   closed: boolean;
 }
 
-function fenceAt(lines: string[], line: number): Fence | undefined {
-  for (let from = 0; from <= line && from < lines.length; from++) {
+function* fencesIn(lines: string[]): Generator<Fence> {
+  for (let from = 0; from < lines.length; from++) {
     const open = OPEN.exec(lines[from]!);
     if (!open) continue;
     const fence = open[2]!;
-    const prefix = open[1]!.replace(/[^\s>]/g, ' ');
+    const prefix = open[1]!.replace(/\[.\]\s/g, '').replace(/[^\s>]/g, ' ');
     const strip = (text: string) =>
       (text.startsWith(prefix) ? text.slice(prefix.length) : text.replace(/^[\s>]*/, '')).replace(/\r$/, '');
     const isClose = (text: string) => {
@@ -26,21 +26,59 @@ function fenceAt(lines: string[], line: number): Fence | undefined {
     };
     let to = from + 1;
     while (to < lines.length && !isClose(lines[to]!)) to++;
-    if (line <= to) {
-      const source = lines.slice(from + 1, to).map(strip).join('\n');
-      return { from, to, prefix, source, lang: open[3]!.toLowerCase(), closed: to < lines.length };
-    }
+    const source = lines.slice(from + 1, to).map(strip).join('\n');
+    yield { from, to, prefix, source, lang: open[3]!.toLowerCase(), closed: to < lines.length };
     from = to;
+  }
+}
+
+function fenceAt(lines: string[], line: number): Fence | undefined {
+  for (const fence of fencesIn(lines)) {
+    if (line <= fence.to) return line < fence.from ? undefined : fence;
   }
   return undefined;
 }
 
-/** Finds the Mermaid Venn code block that contains `line`. Fence lines count as inside. */
-export function findVennBlock(lines: string[], line: number): Block | undefined {
-  const fence = fenceAt(lines, line);
+function toVennBlock(fence: Fence | undefined): Block | undefined {
   if (!fence?.closed || fence.lang !== 'mermaid' || !splitSource(fence.source)) return undefined;
   const { from, to, prefix, source } = fence;
   return { from, to, prefix, source };
+}
+
+/** Finds the Mermaid Venn code block that contains `line`. Fence lines count as inside. */
+export function findVennBlock(lines: string[], line: number): Block | undefined {
+  return toVennBlock(fenceAt(lines, line));
+}
+
+/**
+ * Finds the Venn block behind diagram `index` of the `count` diagrams that Obsidian drew from lines `from` to `to`.
+ * Undefined if the diagrams and the blocks cannot be paired with certainty.
+ */
+export function findDrawnBlock(lines: string[], from: number, to: number, index: number, count: number): Block | undefined {
+  const fences = [...fencesIn(lines)].filter((fence) => fence.to >= from && fence.from <= to);
+  // Obsidian ends an unclosed fence with its quote or list item. Here it runs on and can hide a block that is drawn.
+  const isUncertain = (fence: Fence) => fence.from < from || fence.to > to || fence.source.split('\n').some((line) => OPEN.test(line));
+  const hasHtml = /class[\s>]*=/i.test(lines.slice(from, to + 1).join('\n'));
+  if (hasHtml || fences.some(isUncertain)) return undefined;
+  const mermaid = fences.filter((fence) => fence.lang === 'mermaid');
+  return mermaid.length === count ? toVennBlock(mermaid[index]) : undefined;
+}
+
+/** The last line of the quote at `line`. A paragraph in a quote can go on without `>`. A fence cannot. */
+export function quoteEnd(lines: string[], line: number): number {
+  const goesOn = (text = '') => /^\s*>/.test(text) || (text.trim() !== '' && !OPEN.test(text));
+  while (goesOn(lines[line + 1])) line++;
+  return line;
+}
+
+/** The line of `data` where `part` starts. Undefined if `part` is not there, or occurs again with any indentation. */
+export function findPart(data: string, part: string): number | undefined {
+  [data, part] = [data, part].map((text) => text.replaceAll('\r\n', '\n')) as [string, string];
+  const start = data.indexOf(part);
+  // Obsidian removes the indentation from an embedded list item or footnote, which can make it look like another block.
+  const [flatData, flatPart] = [data, part].map((text) => text.replace(/^[ \t]+/gm, '')) as [string, string];
+  if (start < 0 || flatData.indexOf(flatPart) !== flatData.lastIndexOf(flatPart)) return undefined;
+  return data.slice(0, start).split('\n').length - 1;
 }
 
 /** Whether text inserted here would break a code block. Only the end of the closing fence line is safe. */
